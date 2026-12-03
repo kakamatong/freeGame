@@ -28,6 +28,9 @@ local rooms = {}       -- roomid -> { [sid] = true }
 local userSid = {}     -- userid -> sid（同一玩家重复 HELLO 时替换旧会话）
 
 local SESSION_TIMEOUT = 1500 -- skynet.now 单位是 1/100 秒，15 秒
+local SEQ_WINDOW = 64        -- seq 滑动窗口大小
+local SEQ_MOD = 4294967296   -- 2^32
+local SEQ_HALF = 2147483648  -- 2^31，用于无符号序号的新旧比较
 
 local function now()
     return skynet.now()
@@ -148,8 +151,8 @@ local function onHello(addr, payload)
         seat = seat or 0,
         addr = addr,
         last = now(),
-        seen = {},
-        seenCount = 0,
+        seqHighest = nil,  -- 已收到的最大 seq
+        seqWindow = {},    -- seq % SEQ_WINDOW -> seq，64 槽滑动窗口
     }
     userSid[userid] = sid
     rooms[roomid] = rooms[roomid] or {}
@@ -161,24 +164,45 @@ local function onHello(addr, payload)
 end
 
 --[[
-    简单 seq 去重窗口
-    说明：骨架阶段用 seen 表；正式环境可换成 64 位滑动窗口位图。
+    64 槽滑动窗口去重
+    规则：
+      - 比 seqHighest 新：直接接受，并推进窗口
+      - 比 seqHighest 旧：只有落在最近 64 个序号内、且槽里不是同一个 seq 才接受
+      - 重复、过老（落后 >= 64）一律丢弃
+    说明：
+      - 用 seq % 64 作为槽位，不依赖 64 位位图，Lua 5.1+ / 5.4 都能跑
+      - 序号按 2^32 取模比较，兼容客户端 seq 回绕
 ]]
 local function acceptSeq(p, seq)
-    if p.seen[seq] then
+    local w = p.seqWindow
+    if p.seqHighest == nil then
+        p.seqHighest = seq
+        w[seq % SEQ_WINDOW] = seq
+        return true
+    end
+
+    local delta = (seq - p.seqHighest) % SEQ_MOD
+    if delta == 0 then
         return false
     end
-    p.seen[seq] = true
-    p.seenCount = p.seenCount + 1
-    if p.seenCount > 128 then
-        local min = seq - 64
-        for s in pairs(p.seen) do
-            if s < min then
-                p.seen[s] = nil
-            end
-        end
-        p.seenCount = 64
+
+    if delta < SEQ_HALF then
+        -- 新包：推进最高水位
+        p.seqHighest = seq
+        w[seq % SEQ_WINDOW] = seq
+        return true
     end
+
+    -- 旧包：只接受窗口内且未见过的序号
+    local back = (p.seqHighest - seq) % SEQ_MOD
+    if back >= SEQ_WINDOW then
+        return false
+    end
+    local slot = seq % SEQ_WINDOW
+    if w[slot] == seq then
+        return false
+    end
+    w[slot] = seq
     return true
 end
 
