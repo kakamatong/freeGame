@@ -17,7 +17,7 @@
 local skynet = require "skynet"
 local socket = require "skynet.socket"
 local log = require "log"
-local proto = require "frameSync.proto"
+local proto = require "frameSync.wire"
 
 local CMD = {}
 

@@ -1,0 +1,69 @@
+--[[
+    games/20001/proto.lua
+    坦克大战(20001) 的帧数据协议
+
+    边界：
+      - 本文件只定义 20001 自己的 INPUT / FRAME payload
+      - 通用头、HELLO/ACK、PING/PONG 在 frameSync/wire.lua
+      - 其他帧同步游戏可以照这个文件各写各的，不需要复用这里的字段
+
+    20001 一帧的输入：
+      frame(4) + buttons(1) + aim(2) + flags(1)
+    20001 一帧的广播：
+      frame(4) + count(1) + count * (seat(1) + buttons(1) + aim(2))
+]]
+
+local wire = require "frameSync.wire"
+
+local M = {}
+
+--[[
+    INPUT：frame + buttons + aim + flags
+]]
+function M.packInput(frame, buttons, aim, flags)
+    return wire.u32(frame) .. wire.u8(buttons) .. wire.u16(aim) .. wire.u8(flags or 0)
+end
+
+function M.unpackInput(payload)
+    if type(payload) ~= "string" or #payload < 8 then
+        return nil
+    end
+    return wire.r_u32(payload, 1), wire.r_u8(payload, 5), wire.r_u16(payload, 6), wire.r_u8(payload, 8)
+end
+
+--[[
+    FRAME：frame + count + count * (seat + buttons + aim)
+    说明：entries 为数组，每项 { seat, buttons, aim }
+]]
+function M.packFrame(frame, entries)
+    entries = entries or {}
+    local body = wire.u32(frame) .. wire.u8(#entries)
+    for _, e in ipairs(entries) do
+        body = body .. wire.u8(e.seat) .. wire.u8(e.buttons) .. wire.u16(e.aim)
+    end
+    return wire.packHeader(wire.CMD.FRAME, wire.ZERO_SID, frame) .. body
+end
+
+function M.unpackFrame(payload)
+    if type(payload) ~= "string" or #payload < 5 then
+        return nil
+    end
+    local frame = wire.r_u32(payload, 1)
+    local count = wire.r_u8(payload, 5)
+    local entries = {}
+    local pos = 6
+    for _ = 1, count do
+        if #payload < pos + 3 then
+            return nil
+        end
+        entries[#entries + 1] = {
+            seat = wire.r_u8(payload, pos),
+            buttons = wire.r_u8(payload, pos + 1),
+            aim = wire.r_u16(payload, pos + 2),
+        }
+        pos = pos + 4
+    end
+    return frame, entries
+end
+
+return M

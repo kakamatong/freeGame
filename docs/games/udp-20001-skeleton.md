@@ -18,7 +18,8 @@
 ## 2. 新增/修改文件
 
 新增：
-- `src/services/frameSync/proto.lua`：帧同步通用二进制协议编解码
+- `src/services/frameSync/wire.lua`：帧同步通用信封（头、HELLO/ACK、PING/PONG）
+- `src/services/games/20001/proto.lua`：20001 自己的 INPUT/FRAME payload
 - `src/services/udpGate.lua`：UDP 会话网关
 - `src/services/games/20001/config.lua`：20001 房间常量
 - `src/services/games/20001/logic.lua`：逻辑骨架（当前只推进帧号）
@@ -42,6 +43,8 @@
 | cmd | 1 | 命令字 |
 | sid | 8 | 会话 ID；HELLO 时为 0 |
 | seq | 4 | 包序号 |
+
+> 下面的 `INPUT` / `FRAME` payload 是 20001 自己的定义；其他帧同步游戏应在自己的 `games/<gameid>/proto.lua` 里定义，通用层不规定业务字段。
 
 命令字：
 - 1 `HELLO`：gameid(4) + roomid(4) + userid(4) + tokenLen(2) + token
@@ -97,6 +100,6 @@ udpPublicPort = 9010
 ## 8. 本地校验
 
 - Lua 语法：luaparse 逐文件通过
-- 协议：`frameSync.proto` 的 HELLO/ACK/INPUT/FRAME/PING 往返断言通过
+- 协议：`frameSync.wire` + `games.20001.proto` 的 HELLO/ACK/INPUT/FRAME/PING 往返断言通过
 - 服务行为：用 skynet/socket 桩模拟 HELLO、INPUT、broadcast、超时清扫、房间帧循环，全部通过
 - sproto：`sproto_to_ts.py` 解析 20001 两个协议文件通过

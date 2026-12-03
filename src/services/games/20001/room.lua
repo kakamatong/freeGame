@@ -17,7 +17,7 @@ local log = require "log"
 local BaseRoom = require "games.baseRoom"
 local config = require "games.20001.config"
 local Logic = require "games.20001.logic"
-local proto = require "frameSync.proto"
+local proto = require "games.20001.proto"
 
 local Room = {}
 setmetatable(Room, { __index = BaseRoom })
