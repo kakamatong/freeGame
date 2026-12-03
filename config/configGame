@@ -24,6 +24,12 @@ gateAddress = "0.0.0.0"
 gatePort = 9003
 gateMaxclient = 4096
 protocol = "ws"
+
+-- UDP 网关（坦克大战 20001 骨架）
+udpHost = "0.0.0.0"
+udpPort = 9010
+udpPublicHost = "minigame.qiudaoyu.xyz"
+udpPublicPort = 9010
 certfile = "./cert/server-cert.pem"
 keyfile = "./cert/server-key.key"
 enablessl = "true"

@@ -130,6 +130,11 @@ local function createGameRoom(roomType, gameid, players, gameData)
         roomType = roomType,
         shortRoomid = shortRoomid,
         gatewayUrl = gatewayUrl,
+        -- UDP 端点（骨架）：仅在配置了 udpPort 的游戏节点上有意义
+        udpHost = skynet.getenv("udpHost"),
+        udpPort = tonumber(skynet.getenv("udpPort")),
+        udpPublicHost = skynet.getenv("udpPublicHost"),
+        udpPublicPort = tonumber(skynet.getenv("udpPublicPort")),
     }
     
     -- 初始化房间服务
@@ -213,6 +218,25 @@ end
 function CMD.getGame(gameid,roomid)
     local b,room = checkHaveRoom(gameid, roomid)
     return room
+end
+
+--[[
+获取房间的 UDP 端点（骨架）
+@param gameid 游戏ID
+@param roomid 房间ID
+@return { host, port } 或 nil
+]]
+function CMD.getUdpEndpoint(gameid, roomid)
+    local b, room = checkHaveRoom(gameid, roomid)
+    if not b or not room then
+        return nil
+    end
+    local ok, endpoint = pcall(skynet.call, room, "lua", "getUdpEndpoint")
+    if not ok then
+        log.error("getUdpEndpoint error %s", tostring(endpoint))
+        return nil
+    end
+    return endpoint
 end
 
 --[[

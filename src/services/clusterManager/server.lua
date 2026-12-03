@@ -66,6 +66,24 @@ local function createGameSvr()
 	skynet.call(svr, "lua", "open", data)
 	local svrGame = skynet.newservice("games/server")
 	cluster.register("game1", svrGame)  -- 注册游戏服务到集群
+
+	-- 启动 UDP 网关（骨架）：只有配置了 udpPort 的节点才监听
+	local udpPort = tonumber(skynet.getenv("udpPort"))
+	if udpPort and udpPort > 0 then
+		local ok, udpGate = pcall(skynet.newservice, "udpGate")
+		if ok then
+			local ok2, ret = pcall(skynet.call, udpGate, "lua", "start", {
+				host = skynet.getenv("udpHost") or "0.0.0.0",
+				port = udpPort,
+			})
+			if not ok2 or not ret then
+				log.error("start udpGate failed: %s", tostring(ret))
+			end
+		else
+			log.error("newservice udpGate failed: %s", tostring(udpGate))
+		end
+	end
+
 	return svrGame
 end
 

@@ -1,0 +1,297 @@
+--[[
+    room.lua
+    坦克大战(20001)房间服务（骨架版）
+
+    职责：
+      1. 继承 BaseRoom，复用房间基础能力
+      2. 接收 udpGate 转发的 HELLO / INPUT / 超时事件
+      3. 以 30Hz 推进逻辑帧，并把帧广播回 udpGate
+
+    说明：
+      - 当前只做“输入 -> 帧广播”的链路验证，不实现具体玩法
+      - 控制类消息（进房、准备、结算）仍走现有 wss
+]]
+
+local skynet = require "skynet"
+local log = require "log"
+local BaseRoom = require "games.baseRoom"
+local config = require "games.20001.config"
+local Logic = require "games.20001.logic"
+local proto = require "udpProto"
+
+local Room = {}
+setmetatable(Room, { __index = BaseRoom })
+Room.__index = Room
+
+local roomInstance = nil
+
+-- 构造函数
+function Room:new()
+    local obj = BaseRoom:new()
+    setmetatable(obj, self)
+    obj.config = config
+    return obj
+end
+
+-- 初始化房间
+function Room:init(data)
+    BaseRoom.init(self, data)
+
+    self.roomInfo.playerNum = #self.roomInfo.playerids
+    self.roomInfo.nowPlayerNum = #self.roomInfo.playerids
+    self.roomInfo.roomStatus = config.ROOM_STATUS.START
+    self.roomInfo.gameStartTime = os.time()
+    self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
+
+    -- UDP 端点信息由 games/server 从节点配置透传，供后续下发给客户端
+    self.roomInfo.udpHost = data.udpHost
+    self.roomInfo.udpPort = data.udpPort
+    self.roomInfo.udpPublicHost = data.udpPublicHost
+    self.roomInfo.udpPublicPort = data.udpPublicPort
+
+    self.frame = 0
+    self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
+    self.lastInputs = {}   -- seat -> 最近一次输入
+    self.running = false
+    self.logic = Logic.new(data.roomid)
+
+    log.info("%s Room20001:init players=%d udp=%s:%s",
+        self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
+        tostring(self.roomInfo.udpPublicHost), tostring(self.roomInfo.udpPublicPort))
+end
+
+--[[
+    启动 30Hz 帧循环
+    说明：skynet.timeout 的参数单位是 1/100 秒，3 约等于 30Hz。
+]]
+function Room:startLoop()
+    if self.running then
+        return
+    end
+    self.running = true
+    skynet.timeout(3, function()
+        self:onTick()
+    end)
+end
+
+--[[
+    单帧推进：收集本帧输入，推进逻辑，广播帧
+]]
+function Room:onTick()
+    if not self.running then
+        return
+    end
+
+    local ok, err = pcall(function()
+        self.frame = self.frame + 1
+        local frameInputs = self.inputs[self.frame] or {}
+        local entries = {}
+
+        for seat = 1, self.roomInfo.playerNum do
+            local inp = frameInputs[seat] or self.lastInputs[seat]
+            if inp then
+                entries[#entries + 1] = {
+                    seat = seat,
+                    buttons = inp.buttons,
+                    aim = inp.aim,
+                }
+                if frameInputs[seat] then
+                    self.lastInputs[seat] = frameInputs[seat]
+                end
+            end
+        end
+
+        self.logic:step(entries)
+
+        local gate = skynet.localname(".udpGate")
+        if gate then
+            skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid,
+                proto.packFrame(self.frame, entries))
+        end
+
+        self.inputs[self.frame] = nil
+
+        -- 只保留最近 90 帧输入，避免长时间运行内存增长
+        if self.frame % 30 == 0 then
+            local minFrame = self.frame - 90
+            for f in pairs(self.inputs) do
+                if f < minFrame then
+                    self.inputs[f] = nil
+                end
+            end
+        end
+    end)
+
+    if not ok then
+        log.error("%s Room20001 tick error: %s", self:getRoomLogTag(), tostring(err))
+    end
+
+    skynet.timeout(3, function()
+        self:onTick()
+    end)
+end
+
+--[[
+    UDP HELLO：确认玩家在本房间，返回座位
+    @param userid number 玩家 ID
+    @param token string 一次性 token（骨架阶段暂时忽略）
+    @return boolean, number
+]]
+function Room:udpHello(userid, token)
+    for _, id in pairs(self.roomInfo.playerids) do
+        if id == userid then
+            -- TODO: 校验 udpToken（短时效 HMAC，绑定 userid + roomid）
+            return true, self:getPlayerSeat(userid), self.frame
+        end
+    end
+    return false, 0, 0
+end
+
+--[[
+    UDP 输入：按帧号缓存，等待帧循环消费
+    @param sid string 会话 ID
+    @param userid number 玩家 ID
+    @param seat number 座位
+    @param payload string INPUT 包体
+]]
+function Room:udpInput(sid, userid, seat, payload)
+    local frame, buttons, aim, flags = proto.unpackInput(payload)
+    if not frame then
+        return
+    end
+    if not seat or seat < 1 or seat > self.roomInfo.playerNum then
+        return
+    end
+    -- 只接受当前帧附近窗口内的输入，防止客户端用超大帧号撑爆内存
+    if frame < self.frame - 30 or frame > self.frame + 120 then
+        return
+    end
+
+    self.inputs[frame] = self.inputs[frame] or {}
+    self.inputs[frame][seat] = {
+        buttons = buttons,
+        aim = aim,
+        flags = flags,
+    }
+end
+
+--[[
+    UDP 会话超时：标记玩家离线，后续可接 AI 托管
+]]
+function Room:udpTimeout(sid, userid)
+    local p = self.players[userid]
+    if p then
+        p.status = config.PLAYER_STATUS.OFFLINE
+    end
+    log.info("%s Room20001 udp timeout userid=%s sid=%s",
+        self:getRoomLogTag(), tostring(userid), tostring(sid))
+end
+
+-- 兼容 wss 连接路径：连接成功后启动帧循环
+function Room:connectGame(userid, client_fd)
+    local ok = BaseRoom.connectGame(self, userid, client_fd)
+    if ok then
+        self:startLoop()
+    end
+    return ok
+end
+
+-- 房间结束
+function Room:roomEnd(code)
+    self.running = false
+    local gate = skynet.localname(".udpGate")
+    if gate then
+        skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
+    end
+    self:destroy()
+end
+
+-- 停止房间
+function Room:stop()
+    self.running = false
+    self:destroy()
+end
+
+-- 命令接口
+local CMD = {}
+
+--[[
+    初始化房间
+    @param data table 房间数据
+]]
+function CMD.start(data)
+    roomInstance = Room:new()
+    roomInstance:init(data)
+    roomInstance:startLoop()
+end
+
+-- 连接游戏（wss 兼容）
+function CMD.connectGame(userid, client_fd)
+    if roomInstance then
+        return roomInstance:connectGame(userid, client_fd)
+    end
+    return false
+end
+
+-- 停止房间
+function CMD.stop()
+    if roomInstance then
+        roomInstance:stop()
+    end
+end
+
+-- 返回 UDP 端点，供后续房间信息下发
+function CMD.getUdpEndpoint()
+    if not roomInstance then
+        return nil
+    end
+    return {
+        host = roomInstance.roomInfo.udpPublicHost,
+        port = roomInstance.roomInfo.udpPublicPort,
+    }
+end
+
+-- UDP 握手
+function CMD.udpHello(userid, token)
+    if roomInstance then
+        return roomInstance:udpHello(userid, token)
+    end
+    return false, 0
+end
+
+-- UDP 输入
+function CMD.udpInput(sid, userid, seat, payload)
+    if roomInstance then
+        roomInstance:udpInput(sid, userid, seat, payload)
+    end
+end
+
+-- UDP 超时
+function CMD.udpTimeout(sid, userid)
+    if roomInstance then
+        roomInstance:udpTimeout(sid, userid)
+    end
+end
+
+skynet.start(function()
+    skynet.dispatch("lua", function(session, source, cmd, ...)
+        local f = CMD[cmd]
+        if not f then
+            return
+        end
+        -- 用 table 承接 pcall 的全部返回值，避免多返回值被截断（udpHello 要回 seat/frame）
+        local results = { pcall(f, ...) }
+        local ok = results[1]
+        if not ok then
+            log.error("Room20001 %s error: %s", tostring(cmd), tostring(results[2]))
+        end
+        if session ~= 0 then
+            if ok then
+                local unpack = table.unpack or unpack
+                skynet.ret(skynet.pack(unpack(results, 2)))
+            else
+                skynet.ret(skynet.pack(nil))
+            end
+        end
+    end)
+end)

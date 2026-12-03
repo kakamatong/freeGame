@@ -1,0 +1,12 @@
+# 坦克大战(20001) 服务端 -> 客户端协议（骨架）
+# 说明：20001 的战斗数据走 UDP，本文件仅用于满足 games/server 的统一协议加载。
+
+.package {
+    type 0 : integer
+    session 1 : integer
+}
+
+pong 1 {
+    request {
+    }
+}
