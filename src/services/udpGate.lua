@@ -15,6 +15,7 @@
 ]]
 
 local skynet = require "skynet"
+require "skynet.manager"
 local socket = require "skynet.socket"
 local log = require "log"
 local proto = require "frameSync.wire"
