@@ -65,8 +65,24 @@ local function r_u32(s, pos)
     return (((a or 0) * 256 + (b or 0)) * 256 + (c or 0)) * 256 + (d or 0)
 end
 
-M.u8, M.u16, M.u32 = u8, u16, u32
-M.r_u8, M.r_u16, M.r_u32 = r_u8, r_u16, r_u32
+-- 64 位无符号（拆两个 u32，Lua 5.4 整数运算不丢精度）
+local function u64(n)
+    -- 用整除/取模保持整数精度（房间号可能超过 2^53）
+    n = math.tointeger and math.tointeger(n) or math.floor(tonumber(n) or 0)
+    if not n then n = 0 end
+    local hi = n // 4294967296
+    local lo = n % 4294967296
+    return u32(hi) .. u32(lo)
+end
+
+local function r_u64(s, pos)
+    local hi = r_u32(s, pos)
+    local lo = r_u32(s, pos + 4)
+    return hi * 4294967296 + lo
+end
+
+M.u8, M.u16, M.u32, M.u64 = u8, u16, u32, u64
+M.r_u8, M.r_u16, M.r_u32, M.r_u64 = r_u8, r_u16, r_u32, r_u64
 
 --[[
     打包固定头部
@@ -109,21 +125,21 @@ end
 ]]
 function M.packHello(gameid, roomid, userid, token)
     token = token or ""
-    return u32(gameid) .. u32(roomid) .. u32(userid) .. u16(#token) .. token
+    return u32(gameid) .. u64(roomid) .. u32(userid) .. u16(#token) .. token
 end
 
 function M.unpackHello(payload)
-    if type(payload) ~= "string" or #payload < 14 then
+    if type(payload) ~= "string" or #payload < 18 then
         return nil
     end
     local gameid = r_u32(payload, 1)
-    local roomid = r_u32(payload, 5)
-    local userid = r_u32(payload, 9)
-    local tokenLen = r_u16(payload, 13)
-    if #payload < 14 + tokenLen then
+    local roomid = r_u64(payload, 5)   -- 房间号是 64 位，u32 会截断
+    local userid = r_u32(payload, 13)
+    local tokenLen = r_u16(payload, 17)
+    if #payload < 18 + tokenLen then
         return nil
     end
-    local token = payload:sub(15, 14 + tokenLen)
+    local token = payload:sub(19, 18 + tokenLen)
     return gameid, roomid, userid, token
 end
 
