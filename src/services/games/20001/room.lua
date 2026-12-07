@@ -4,8 +4,8 @@
 
     职责：
       1. 继承 BaseRoom，复用房间基础能力
-      2. 接收 udpGate 转发的 HELLO / INPUT / 超时事件
-      3. 以 30Hz 推进逻辑帧，并把帧广播回 udpGate
+      2. 接收帧网关（udpGate / wsFrameGate）转发的 HELLO / INPUT / 超时事件
+      3. 以 30Hz 推进逻辑帧，并把帧广播回所有在线的帧网关
 
     说明：
       - 当前只做“输入 -> 帧广播”的链路验证，不实现具体玩法
@@ -18,6 +18,9 @@ local BaseRoom = require "games.baseRoom"
 local config = require "games.20001.config"
 local Logic = require "games.20001.logic"
 local proto = require "games.20001.proto"
+
+-- 帧同步网关列表：微信走 UDP，浏览器走 WebSocket，房间帧需要同时广播到两侧
+local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
 
 local Room = {}
 setmetatable(Room, { __index = BaseRoom })
@@ -48,6 +51,8 @@ function Room:init(data)
     self.roomInfo.udpPort = data.udpPort
     self.roomInfo.udpPublicHost = data.udpPublicHost
     self.roomInfo.udpPublicPort = data.udpPublicPort
+    -- 浏览器端帧同步使用 WebSocket 端点（与 UDP 同一套协议）
+    self.roomInfo.frameWsPublicUrl = data.frameWsPublicUrl
 
     self.frame = 0
     self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
@@ -103,10 +108,13 @@ function Room:onTick()
 
         self.logic:step(entries)
 
-        local gate = skynet.localname(".udpGate")
-        if gate then
-            skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid,
-                proto.packFrame(self.frame, entries))
+        -- 同一帧广播给所有在线的帧网关（UDP / WebSocket 各一份）
+        local packet = proto.packFrame(self.frame, entries)
+        for _, gateName in ipairs(FRAME_GATES) do
+            local gate = skynet.localname(gateName)
+            if gate then
+                skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, packet)
+            end
         end
 
         self.inputs[self.frame] = nil
@@ -199,9 +207,11 @@ end
 -- 房间结束
 function Room:roomEnd(code)
     self.running = false
-    local gate = skynet.localname(".udpGate")
-    if gate then
-        skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
+    for _, gateName in ipairs(FRAME_GATES) do
+        local gate = skynet.localname(gateName)
+        if gate then
+            skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
+        end
     end
     self:destroy()
 end
@@ -251,7 +261,19 @@ function CMD.getUdpEndpoint()
     }
 end
 
--- UDP 握手
+-- 返回浏览器端帧同步端点（WebSocket 地址），未配置时为 nil
+function CMD.getFrameEndpoint()
+    if not roomInstance then
+        return nil
+    end
+    local url = roomInstance.roomInfo.frameWsPublicUrl
+    if not url or url == "" then
+        return nil
+    end
+    return { url = url }
+end
+
+-- 帧同步握手（UDP / WebSocket 共用）
 function CMD.udpHello(userid, token)
     if roomInstance then
         return roomInstance:udpHello(userid, token)

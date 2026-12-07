@@ -84,6 +84,24 @@ local function createGameSvr()
 		end
 	end
 
+	-- 启动 WebSocket 帧网关：浏览器端帧同步（与 UDP 同一套协议）
+	local frameWsPort = tonumber(skynet.getenv("frameWsPort"))
+	if frameWsPort and frameWsPort > 0 then
+		local ok, wsGate = pcall(skynet.newservice, "wsFrameGate")
+		if ok then
+			local ok2, ret = pcall(skynet.call, wsGate, "lua", "open", {
+				address = skynet.getenv("gateAddress") or "0.0.0.0",
+				port = frameWsPort,
+				protocol = skynet.getenv("protocol") or "ws",
+			})
+			if not ok2 or not ret then
+				log.error("start wsFrameGate failed: %s", tostring(ret))
+			end
+		else
+			log.error("newservice wsFrameGate failed: %s", tostring(wsGate))
+		end
+	end
+
 	return svrGame
 end
 

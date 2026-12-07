@@ -135,6 +135,8 @@ local function createGameRoom(roomType, gameid, players, gameData)
         udpPort = tonumber(skynet.getenv("udpPort")),
         udpPublicHost = skynet.getenv("udpPublicHost"),
         udpPublicPort = tonumber(skynet.getenv("udpPublicPort")),
+        -- WebSocket 帧同步端点（浏览器端），与 UDP 共用同一套二进制协议
+        frameWsPublicUrl = skynet.getenv("frameWsPublicUrl"),
     }
     
     -- 初始化房间服务
