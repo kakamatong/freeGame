@@ -71,6 +71,28 @@ matchConfig.games = {
 
         -- queueid=3,4 使用默认配置
     },
+
+    [20001] = { -- 坦克大战（1v1 固定 2 人）
+        queueNum = 4,
+
+        [1] = {
+            mode = "fixed",
+            maxPlayers = 2,
+            minPlayers = 2,
+            rateDiff = 500,
+            robotAfterFails = 3,
+        },
+
+        [2] = {
+            mode = "fixed",
+            maxPlayers = 2,
+            minPlayers = 2,
+            rateDiff = 1000,
+            robotAfterFails = 5,
+        },
+
+        -- queueid=3,4 使用默认配置（默认也是 2 人）
+    },
 }
 
 -- 机器人配置
