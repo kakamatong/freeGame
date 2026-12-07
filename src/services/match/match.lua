@@ -122,6 +122,9 @@ end
 
 -- 检查用户匹配失败次数，如果次数过多，则直接与机器人匹配（固定模式）
 local function checkMatchNum(gameid, queueid, user, config)
+    if config.robotEnabled == false then
+        return false
+    end
     if user.checkNum >= config.robotAfterFails then
         local robot = getRobots(gameid, 1)
         if robot and #robot > 0 then
@@ -158,6 +161,9 @@ end
 -- 动态模式下检查是否需要机器人
 local function checkNeedRobotDynamic(gameid, queueid, waitingUsers, config)
     if not config or not waitingUsers or #waitingUsers == 0 then
+        return false
+    end
+    if config.robotEnabled == false then
         return false
     end
 

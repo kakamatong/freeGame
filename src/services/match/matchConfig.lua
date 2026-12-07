@@ -13,6 +13,7 @@ matchConfig.default = {
     minPlayers = 2,      -- 最小人数
     rateDiff = 500,      -- 战力差阈值
     robotAfterFails = 1, -- 失败多少次后匹配机器人
+    robotEnabled = true, -- 是否允许机器人补位
     confirmTime = 5,     -- 确认等待时间（秒）
 }
 
@@ -74,6 +75,7 @@ matchConfig.games = {
 
     [20001] = { -- 坦克大战（1v1 固定 2 人）
         queueNum = 4,
+        robotEnabled = false, -- 真人匹配，机器人不补位
 
         [1] = {
             mode = "fixed",
