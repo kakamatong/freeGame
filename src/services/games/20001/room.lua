@@ -54,6 +54,9 @@ function Room:init(data)
     -- 浏览器端帧同步使用 WebSocket 端点（与 UDP 同一套协议）
     self.roomInfo.frameWsPublicUrl = data.frameWsPublicUrl
 
+    -- 初始化匹配房玩家：BaseRoom.init 只记 playerids，players 表要在这里建
+    self:_initMatchRoomPlayers(data)
+
     self.frame = 0
     self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
     self.lastInputs = {}   -- seat -> 最近一次输入
@@ -137,6 +140,44 @@ function Room:onTick()
     skynet.timeout(3, function()
         self:onTick()
     end)
+end
+
+--[[
+    初始化匹配房玩家
+    @param data table 房间数据（含 gameData.rate / gameData.robots）
+    说明：BaseRoom.connectGame 依赖 self.players[userid]，不建表会导致 wss 握手直接失败
+]]
+function Room:_initMatchRoomPlayers(data)
+    local gameData = data.gameData or {}
+    local robotCnt = 0
+
+    local function isRobot(userid)
+        if gameData.robots and #gameData.robots > 0 and userid and userid > 0 then
+            for _, id in pairs(gameData.robots) do
+                if id == userid then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    for seat, userid in pairs(self.roomInfo.playerids) do
+        local bRobot = isRobot(userid)
+        local status = config.PLAYER_STATUS.LOADING
+        if bRobot then
+            status = config.PLAYER_STATUS.READY
+            robotCnt = robotCnt + 1
+        else
+            self:setUserStatus(userid, self.gConfig.USER_STATUS.GAMEING, self.roomInfo.gameid,
+                self.roomInfo.roomid, self.roomInfo.addr, self.roomInfo.shortRoomid, self.roomInfo.gatewayUrl)
+        end
+        local cp = gameData.rate and gameData.rate[seat] or 0
+        self:checkUserInfo(userid, seat, status, bRobot, cp)
+    end
+
+    self.roomInfo.robotCnt = robotCnt
+    log.info("%s Room20001 players init=%d robots=%d", self:getRoomLogTag(), #self.roomInfo.playerids, robotCnt)
 end
 
 --[[
