@@ -8,9 +8,9 @@
       - 其他帧同步游戏可以照这个文件各写各的，不需要复用这里的字段
 
     20001 一帧的输入：
-      frame(4) + buttons(1) + aim(2) + flags(1) + x(2) + y(2)
+      frame(4) + buttons(1) + aim(2) + flags(1) + x(2) + y(2) + heading(1)
     20001 一帧的广播：
-      frame(4) + count(1) + count * (seat(1) + buttons(1) + aim(2) + x(2) + y(2))
+      frame(4) + count(1) + count * (seat(1) + buttons(1) + aim(2) + x(2) + y(2) + heading(1))
 
     x/y 是 UI_BTN_TEST 在父容器里的坐标（0~65535），用于拖拽同步验证。
 ]]
@@ -22,17 +22,17 @@ local M = {}
 --[[
     INPUT：frame + buttons + aim + flags + x + y
 ]]
-function M.packInput(frame, buttons, aim, flags, x, y)
+function M.packInput(frame, buttons, aim, flags, x, y, heading)
     return wire.u32(frame) .. wire.u8(buttons) .. wire.u16(aim) .. wire.u8(flags or 0)
-        .. wire.u16(x or 0) .. wire.u16(y or 0)
+        .. wire.u16(x or 0) .. wire.u16(y or 0) .. wire.u8(heading or 0)
 end
 
 function M.unpackInput(payload)
-    if type(payload) ~= "string" or #payload < 12 then
+    if type(payload) ~= "string" or #payload < 13 then
         return nil
     end
     return wire.r_u32(payload, 1), wire.r_u8(payload, 5), wire.r_u16(payload, 6), wire.r_u8(payload, 8),
-        wire.r_u16(payload, 9), wire.r_u16(payload, 11)
+        wire.r_u16(payload, 9), wire.r_u16(payload, 11), wire.r_u8(payload, 13)
 end
 
 --[[
@@ -44,7 +44,7 @@ function M.packFrame(frame, entries)
     local body = wire.u32(frame) .. wire.u8(#entries)
     for _, e in ipairs(entries) do
         body = body .. wire.u8(e.seat) .. wire.u8(e.buttons) .. wire.u16(e.aim)
-            .. wire.u16(e.x or 0) .. wire.u16(e.y or 0)
+            .. wire.u16(e.x or 0) .. wire.u16(e.y or 0) .. wire.u8(e.heading or 0)
     end
     return wire.packHeader(wire.CMD.FRAME, wire.ZERO_SID, frame) .. body
 end
@@ -67,8 +67,9 @@ function M.unpackFrame(payload)
             aim = wire.r_u16(payload, pos + 2),
             x = wire.r_u16(payload, pos + 4),
             y = wire.r_u16(payload, pos + 6),
+            heading = wire.r_u8(payload, pos + 8),
         }
-        pos = pos + 8
+        pos = pos + 9
     end
     return frame, entries
 end
