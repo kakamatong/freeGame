@@ -102,9 +102,6 @@ function Room:onTick()
                     seat = seat,
                     buttons = inp.buttons,
                     aim = inp.aim,
-                    x = inp.x or 0,
-                    y = inp.y or 0,
-                    heading = inp.heading or 0,
                 }
                 if frameInputs[seat] then
                     self.lastInputs[seat] = frameInputs[seat]
@@ -207,7 +204,7 @@ end
     @param payload string INPUT 包体
 ]]
 function Room:udpInput(sid, userid, seat, payload)
-    local frame, buttons, aim, flags, x, y, heading = proto.unpackInput(payload)
+    local frame, buttons, aim, flags = proto.unpackInput(payload)
     if not frame then
         return
     end
@@ -224,9 +221,6 @@ function Room:udpInput(sid, userid, seat, payload)
         buttons = buttons,
         aim = aim,
         flags = flags,
-        x = x or 0,
-        y = y or 0,
-        heading = heading or 0,
     }
 end
 

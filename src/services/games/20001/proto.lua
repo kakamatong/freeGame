@@ -8,9 +8,11 @@
       - 其他帧同步游戏可以照这个文件各写各的，不需要复用这里的字段
 
     20001 一帧的输入：
-      frame(4) + buttons(1) + aim(2) + flags(1) + x(2) + y(2) + heading(1)
+      frame(4) + buttons(1) + aim(2) + flags(1)
     20001 一帧的广播：
-      frame(4) + count(1) + count * (seat(1) + buttons(1) + aim(2) + x(2) + y(2) + heading(1))
+      frame(4) + count(1) + count * (seat(1) + buttons(1) + aim(2))
+
+    说明：只同步指令，坐标/朝向由各端按同一套逻辑重放。
 
     x/y 是 UI_BTN_TEST 在父容器里的坐标（0~65535），用于拖拽同步验证。
 ]]
@@ -22,17 +24,15 @@ local M = {}
 --[[
     INPUT：frame + buttons + aim + flags + x + y
 ]]
-function M.packInput(frame, buttons, aim, flags, x, y, heading)
+function M.packInput(frame, buttons, aim, flags)
     return wire.u32(frame) .. wire.u8(buttons) .. wire.u16(aim) .. wire.u8(flags or 0)
-        .. wire.u16(x or 0) .. wire.u16(y or 0) .. wire.u8(heading or 0)
 end
 
 function M.unpackInput(payload)
-    if type(payload) ~= "string" or #payload < 13 then
+    if type(payload) ~= "string" or #payload < 8 then
         return nil
     end
-    return wire.r_u32(payload, 1), wire.r_u8(payload, 5), wire.r_u16(payload, 6), wire.r_u8(payload, 8),
-        wire.r_u16(payload, 9), wire.r_u16(payload, 11), wire.r_u8(payload, 13)
+    return wire.r_u32(payload, 1), wire.r_u8(payload, 5), wire.r_u16(payload, 6), wire.r_u8(payload, 8)
 end
 
 --[[
@@ -44,7 +44,6 @@ function M.packFrame(frame, entries)
     local body = wire.u32(frame) .. wire.u8(#entries)
     for _, e in ipairs(entries) do
         body = body .. wire.u8(e.seat) .. wire.u8(e.buttons) .. wire.u16(e.aim)
-            .. wire.u16(e.x or 0) .. wire.u16(e.y or 0) .. wire.u8(e.heading or 0)
     end
     return wire.packHeader(wire.CMD.FRAME, wire.ZERO_SID, frame) .. body
 end
@@ -65,11 +64,8 @@ function M.unpackFrame(payload)
             seat = wire.r_u8(payload, pos),
             buttons = wire.r_u8(payload, pos + 1),
             aim = wire.r_u16(payload, pos + 2),
-            x = wire.r_u16(payload, pos + 4),
-            y = wire.r_u16(payload, pos + 6),
-            heading = wire.r_u8(payload, pos + 8),
         }
-        pos = pos + 9
+        pos = pos + 4
     end
     return frame, entries
 end
