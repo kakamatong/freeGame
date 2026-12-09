@@ -142,6 +142,12 @@ function Room:onTick()
             end
         end
 
+        -- 每 2 秒补发一次地图：后加入/重连的客户端可能错过开局那次广播。
+        -- 客户端按 hash 去重，不会重复绘制，也不会刷日志。
+        if self.frame % 60 == 0 then
+            self:broadcastMap()
+        end
+
         self.inputs[self.frame] = nil
 
         -- 只保留最近 90 帧输入，避免长时间运行内存增长
@@ -212,8 +218,8 @@ function Room:udpHello(userid, token)
     for _, id in pairs(self.roomInfo.playerids) do
         if id == userid then
             -- TODO: 校验 udpToken（短时效 HMAC，绑定 userid + roomid）
-            -- 有人（重新）连上来时补发一次地图，不靠定时重播
-            self:broadcastMap()
+            -- 注意：HELLO 到达房间时，网关还没把 sid 登记进房间会话表，
+            -- 这里广播地图这个客户端自己收不到，靠 onTick 里的定时补发兜底
             return true, self:getPlayerSeat(userid), self.frame
         end
     end
