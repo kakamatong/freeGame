@@ -23,7 +23,7 @@ local config = {
         MOVE_SPEED = 300,          -- 坦克最大速度（像素/秒）
         TURN_SPEED_X100 = 300,     -- 转向角速度 ×100（300 = 3.0 弧度/秒）
         BULLET_SPEED = 900,        -- 子弹速度（像素/秒）
-        BULLET_COUNT = 3,          -- 基础子弹数量（同时在场）
+        BULLET_COUNT = 5,          -- 每辆坦克同时在场上限
         BULLET_COOLDOWN_MS = 400,  -- 射击冷却（毫秒）
         BULLET_LIFE_MS = 2000,     -- 子弹存活时间（毫秒）
     },
