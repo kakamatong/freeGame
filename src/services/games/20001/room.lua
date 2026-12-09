@@ -82,26 +82,9 @@ function Room:startLoop()
         return
     end
     self.running = true
-    -- 先发地图，再开始推帧；重连玩家靠 onTick 里的定时重播兜底
-    self:broadcastMap()
     skynet.timeout(3, function()
         self:onTick()
     end)
-end
-
---[[
-    广播地图：帧网关按房间广播，客户端解码后各自绘制
-]]
-function Room:broadcastMap()
-    if not self.mapPacket then
-        return
-    end
-    for _, gateName in ipairs(FRAME_GATES) do
-        local gate = skynet.localname(gateName)
-        if gate then
-            skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, self.mapPacket)
-        end
-    end
 end
 
 --[[
@@ -140,12 +123,6 @@ function Room:onTick()
             if gate then
                 skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, packet)
             end
-        end
-
-        -- 每 2 秒补发一次地图：后加入/重连的客户端可能错过开局那次广播。
-        -- 客户端按 hash 去重，不会重复绘制，也不会刷日志。
-        if self.frame % 60 == 0 then
-            self:broadcastMap()
         end
 
         self.inputs[self.frame] = nil
@@ -322,6 +299,17 @@ function CMD.stop()
 end
 
 -- 返回 UDP 端点，供后续房间信息下发
+--[[
+    给帧网关用：HELLO 完成、会话登记之后再取，网关直接单发给该客户端。
+    避免“房间广播时该 sid 还没进会话表”的竞态，也不需要周期性重播。
+]]
+function CMD.getInitPacket()
+    if not roomInstance then
+        return nil
+    end
+    return roomInstance.mapPacket
+end
+
 function CMD.getUdpEndpoint()
     if not roomInstance then
         return nil

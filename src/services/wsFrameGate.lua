@@ -174,6 +174,13 @@ local function onHello(fd, payload)
     rooms[roomid][sid] = true
 
     send(fd, proto.packHelloAck(sid, seat or 0, frame or 0, 1000))
+
+    -- 会话已登记，向房间要一次初始化数据（地图等）并单发给该客户端
+    local okInit, initPacket = pcall(skynet.call, room, "lua", "getInitPacket")
+    if okInit and initPacket then
+        send(fd, initPacket)
+    end
+
     log.info("wsFrameGate hello ok sid=%s fd=%s userid=%s gameid=%s roomid=%s seat=%s",
         tostring(sid), tostring(fd), tostring(userid), tostring(gameid), tostring(roomid), tostring(seat))
 end
