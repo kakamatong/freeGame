@@ -26,6 +26,7 @@ local config = {
         BULLET_COUNT = 5,          -- 每辆坦克同时在场上限
         BULLET_COOLDOWN_MS = 400,  -- 射击冷却（毫秒）
         BULLET_LIFE_MS = 3000,     -- 子弹存活时间（毫秒）
+        TANK_HP = 1,               -- 坦克最大血量（默认 1）
     },
 }
 

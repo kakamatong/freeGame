@@ -109,18 +109,20 @@ end
 
 --[[
     GAME_CONFIG：基础玩法参数
-    payload = ver(1) + moveSpeed(u16) + turnSpeedX100(u16) + bulletSpeed(u16)
-              + bulletCount(u8) + bulletCooldownMs(u16) + bulletLifeMs(u16)  = 12 字节
-    后续加参数时升 ver，客户端按 ver 兼容
+    payload = ver(2) + moveSpeed(u16) + turnSpeedX100(u16) + bulletSpeed(u16)
+              + bulletCount(u8) + bulletCooldownMs(u16) + bulletLifeMs(u16)
+              + tankHp(u8) = 13 字节
+    后续加参数时升 ver，客户端按 ver 兼容（ver 1 无 tankHp，默认 1 血）
 ]]
 function M.packGameConfig(params)
-    local body = wire.u8(1)
+    local body = wire.u8(2)
         .. wire.u16(params.MOVE_SPEED)
         .. wire.u16(params.TURN_SPEED_X100)
         .. wire.u16(params.BULLET_SPEED)
         .. wire.u8(params.BULLET_COUNT)
         .. wire.u16(params.BULLET_COOLDOWN_MS)
         .. wire.u16(params.BULLET_LIFE_MS)
+        .. wire.u8(params.TANK_HP or 1)
     return wire.packHeader(wire.CMD.GAME_CONFIG, wire.ZERO_SID, 0) .. body
 end
 
