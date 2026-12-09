@@ -211,6 +211,44 @@ function M.unpack(data)
     return map
 end
 
+-- ---------------------------------------------------------------- 测试图
+
+--[[
+    硬编码测试地图：外框粗线 + 几条内部粗墙/细墙
+    用来验证"墙线模型 -> 两侧格子 controller"的绘制是否正确，
+    等关卡编辑器/配置表就位后删掉
+]]
+function M.createTest()
+    local map = M.new(12, 6)
+    M.setBorder(map, M.STYLE.THICK)
+
+    -- 左上竖向隔断（从顶边往下 3 格）
+    for r = 0, 2 do
+        M.setV(map, 4, r, M.STYLE.THICK)
+    end
+    -- 左下横向隔断（接到 c=4 的竖墙）
+    for c = 1, 3 do
+        M.setH(map, c, 3, M.STYLE.THICK)
+    end
+    -- 右侧竖向隔断（从 y=2 到底边）
+    for r = 2, 5 do
+        M.setV(map, 8, r, M.STYLE.THICK)
+    end
+    -- 中上横向短墙
+    for c = 5, 7 do
+        M.setH(map, c, 2, M.STYLE.THICK)
+    end
+    -- 细墙：右下角一小段 L 形
+    for r = 4, 5 do
+        M.setV(map, 6, r, M.STYLE.THIN)
+    end
+    for c = 9, 10 do
+        M.setH(map, c, 4, M.STYLE.THIN)
+    end
+
+    return map
+end
+
 -- ---------------------------------------------------------------- 生成
 
 --[[

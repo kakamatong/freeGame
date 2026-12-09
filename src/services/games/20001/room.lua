@@ -64,8 +64,8 @@ function Room:init(data)
     self.running = false
     self.logic = Logic.new(data.roomid)
 
-    -- 地图：一局一张，服务端生成；帧同步通道广播给所有客户端
-    self.mapData = Map.generate(data.mapSeed or os.time(), config.MAP_COLS, config.MAP_ROWS)
+    -- 地图：当前用硬编码测试图验证绘制链路，之后替换为关卡表 / Map.generate(seed)
+    self.mapData = Map.createTest()
     self.mapPacket = proto.packMap(self.mapData)
 
     log.info("%s Room20001:init players=%d udp=%s:%s",
