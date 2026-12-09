@@ -17,6 +17,16 @@ local config = {
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
     MAP_ROWS = 6,           -- 地图行数
+
+    -- 基础玩法参数：统一由服务端下发给客户端，客户端不再写死
+    GAME_PARAMS = {
+        MOVE_SPEED = 300,          -- 坦克最大速度（像素/秒）
+        TURN_SPEED_X100 = 300,     -- 转向角速度 ×100（300 = 3.0 弧度/秒）
+        BULLET_SPEED = 900,        -- 子弹速度（像素/秒）
+        BULLET_COUNT = 3,          -- 基础子弹数量（同时在场）
+        BULLET_COOLDOWN_MS = 400,  -- 射击冷却（毫秒）
+        BULLET_LIFE_MS = 2000,     -- 子弹存活时间（毫秒）
+    },
 }
 
 -- 房间状态

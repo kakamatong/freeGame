@@ -72,6 +72,9 @@ function Room:init(data)
     self.spawns = Map.pickSpawns(self.roomInfo.playerNum, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
     self.spawnPacket = proto.packSpawn(self.spawns)
 
+    -- 基础玩法参数：速度、子弹等统一由服务端下发
+    self.configPacket = proto.packGameConfig(config.GAME_PARAMS)
+
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
         tostring(self.roomInfo.udpPublicHost), tostring(self.roomInfo.udpPublicPort))
@@ -311,7 +314,7 @@ function CMD.getInitPackets()
     if not roomInstance then
         return {}
     end
-    return { roomInstance.mapPacket, roomInstance.spawnPacket }
+    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket }
 end
 
 -- 兼容旧调用：只取第一个初始化包
