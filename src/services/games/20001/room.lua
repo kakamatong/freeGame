@@ -149,6 +149,18 @@ function Room:onTick()
         log.error("%s Room20001 tick error: %s", self:getRoomLogTag(), tostring(err))
     end
 
+    if not self.running then
+        return
+    end
+
+    -- 房间级超时：每 30 帧（约 1 秒）检查一次，超过 roomGameTime（默认 600 秒）结束本局
+    if self.frame % 30 == 0 then
+        self:checkRoomTimeout()
+        if not self.running then
+            return
+        end
+    end
+
     skynet.timeout(3, function()
         self:onTick()
     end)
