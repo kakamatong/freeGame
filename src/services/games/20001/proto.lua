@@ -109,16 +109,22 @@ end
 
 --[[
     GAME_CONFIG：基础玩法参数
-    payload = ver(3) + moveSpeed(u16) + turnSpeedX100(u16) + bulletSpeed(u16)
+    payload = ver(4) + moveSpeed(u16) + turnSpeedX100(u16) + bulletSpeed(u16)
               + bulletCount(u8) + bulletCooldownMs(u16) + bulletLifeMs(u16)
-              + tankHp(u8) + teamCount(u8) + teamCount * team(u8) = 14 + N 字节
+              + tankHp(u8) + teamCount(u8) + teamCount * team(u8) + friendlyFire(u8)
+              = 15 + N 字节
     team 取低 4 位（0~15，最多 16 队）；teamCount 是座位数
-    后续加参数时升 ver，客户端按 ver 兼容（ver 1 无 tankHp/队伍）
+    friendlyFire：1 开启（默认），0 关闭；关闭时子弹穿过自己和同队坦克
+    后续加参数时升 ver，客户端按 ver 兼容（ver 1 无 tankHp/队伍/友伤）
 ]]
 function M.packGameConfig(params, teamFlags)
     teamFlags = teamFlags or {}
     local teamCount = math.min(#teamFlags, 16)
-    local body = wire.u8(3)
+    local friendlyFire = params.FRIENDLY_FIRE
+    if friendlyFire == nil then
+        friendlyFire = true
+    end
+    local body = wire.u8(4)
         .. wire.u16(params.MOVE_SPEED)
         .. wire.u16(params.TURN_SPEED_X100)
         .. wire.u16(params.BULLET_SPEED)
@@ -131,6 +137,7 @@ function M.packGameConfig(params, teamFlags)
         local team = math.max(0, math.min(15, math.floor(tonumber(teamFlags[seat]) or (seat - 1))))
         body = body .. wire.u8(team)
     end
+    body = body .. wire.u8(friendlyFire and 1 or 0)
     return wire.packHeader(wire.CMD.GAME_CONFIG, wire.ZERO_SID, 0) .. body
 end
 

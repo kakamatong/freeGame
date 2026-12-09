@@ -28,6 +28,7 @@ local config = {
         BULLET_COOLDOWN_MS = 400,  -- 射击冷却（毫秒）
         BULLET_LIFE_MS = 3000,     -- 子弹存活时间（毫秒）
         TANK_HP = 1,               -- 坦克最大血量（默认 1）
+        FRIENDLY_FIRE = true,      -- 友方伤害（默认开启）
     },
 }
 
