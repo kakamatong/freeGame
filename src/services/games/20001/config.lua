@@ -13,6 +13,7 @@ local config = {
         S2C = "game20001_s2c",
     },
     MAX_PLAYERS = 10,       -- 单房最大人数
+    MAX_TEAMS = 16,         -- 最多 16 个队伍（team 0~15）
     LOGIC_FPS = 30,         -- 逻辑帧率
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）

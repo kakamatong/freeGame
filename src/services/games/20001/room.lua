@@ -72,8 +72,20 @@ function Room:init(data)
     self.spawns = Map.pickSpawns(self.roomInfo.playerNum, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
     self.spawnPacket = proto.packSpawn(self.spawns)
 
-    -- 基础玩法参数：速度、子弹等统一由服务端下发
-    self.configPacket = proto.packGameConfig(config.GAME_PARAMS)
+    -- 队伍标记：每个座位一个 team（0~15）；匹配层没给时默认每座位独立成队
+    local teamFlags = {}
+    for seat = 1, self.roomInfo.playerNum do
+        local team = data.teamFlags and tonumber(data.teamFlags[seat])
+        if team == nil then
+            team = seat - 1
+        end
+        team = math.max(0, math.min(config.MAX_TEAMS - 1, math.floor(team)))
+        teamFlags[seat] = team
+    end
+    self.roomInfo.teamFlags = teamFlags
+
+    -- 基础玩法参数：速度、子弹、血量、队伍等统一由服务端下发
+    self.configPacket = proto.packGameConfig(config.GAME_PARAMS, teamFlags)
 
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
