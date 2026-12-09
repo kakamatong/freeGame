@@ -15,6 +15,8 @@ local config = {
     MAX_PLAYERS = 10,       -- 单房最大人数
     LOGIC_FPS = 30,         -- 逻辑帧率
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
+    MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
+    MAP_ROWS = 6,           -- 地图行数
 }
 
 -- 房间状态

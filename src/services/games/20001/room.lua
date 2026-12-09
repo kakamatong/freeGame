@@ -18,6 +18,7 @@ local BaseRoom = require "games.baseRoom"
 local config = require "games.20001.config"
 local Logic = require "games.20001.logic"
 local proto = require "games.20001.proto"
+local Map = require "games.20001.map"
 
 -- 帧同步网关列表：微信走 UDP，浏览器走 WebSocket，房间帧需要同时广播到两侧
 local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
@@ -63,6 +64,10 @@ function Room:init(data)
     self.running = false
     self.logic = Logic.new(data.roomid)
 
+    -- 地图：一局一张，服务端生成；帧同步通道广播给所有客户端
+    self.mapData = Map.generate(data.mapSeed or os.time(), config.MAP_COLS, config.MAP_ROWS)
+    self.mapPacket = proto.packMap(self.mapData)
+
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
         tostring(self.roomInfo.udpPublicHost), tostring(self.roomInfo.udpPublicPort))
@@ -77,9 +82,26 @@ function Room:startLoop()
         return
     end
     self.running = true
+    -- 先发地图，再开始推帧；重连玩家靠 onTick 里的定时重播兜底
+    self:broadcastMap()
     skynet.timeout(3, function()
         self:onTick()
     end)
+end
+
+--[[
+    广播地图：帧网关按房间广播，客户端解码后各自绘制
+]]
+function Room:broadcastMap()
+    if not self.mapPacket then
+        return
+    end
+    for _, gateName in ipairs(FRAME_GATES) do
+        local gate = skynet.localname(gateName)
+        if gate then
+            skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, self.mapPacket)
+        end
+    end
 end
 
 --[[
@@ -118,6 +140,11 @@ function Room:onTick()
             if gate then
                 skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, packet)
             end
+        end
+
+        -- 每 2 秒重播一次地图，兜住中途重连的客户端（47 字节，忽略不计）
+        if self.frame % 60 == 0 then
+            self:broadcastMap()
         end
 
         self.inputs[self.frame] = nil

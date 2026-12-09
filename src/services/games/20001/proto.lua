@@ -34,6 +34,7 @@
 ]]
 
 local wire = require "frameSync.wire"
+local Map = require "games.20001.map"
 
 local M = {}
 
@@ -84,6 +85,14 @@ function M.unpackFrame(payload)
         pos = pos + 4
     end
     return frame, entries
+end
+
+--[[
+    MAP：地图下发（房间开始时广播一次，之后定时重播兜底重连）
+    payload 就是 map.lua 的打包结果，网关不看内容
+]]
+function M.packMap(map)
+    return wire.packHeader(wire.CMD.MAP, wire.ZERO_SID, 0) .. Map.pack(map)
 end
 
 return M
