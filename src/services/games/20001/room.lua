@@ -142,11 +142,6 @@ function Room:onTick()
             end
         end
 
-        -- 每 2 秒重播一次地图，兜住中途重连的客户端（47 字节，忽略不计）
-        if self.frame % 60 == 0 then
-            self:broadcastMap()
-        end
-
         self.inputs[self.frame] = nil
 
         -- 只保留最近 90 帧输入，避免长时间运行内存增长
@@ -217,6 +212,8 @@ function Room:udpHello(userid, token)
     for _, id in pairs(self.roomInfo.playerids) do
         if id == userid then
             -- TODO: 校验 udpToken（短时效 HMAC，绑定 userid + roomid）
+            -- 有人（重新）连上来时补发一次地图，不靠定时重播
+            self:broadcastMap()
             return true, self:getPlayerSeat(userid), self.frame
         end
     end
