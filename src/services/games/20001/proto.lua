@@ -95,4 +95,16 @@ function M.packMap(map)
     return wire.packHeader(wire.CMD.MAP, wire.ZERO_SID, 0) .. Map.pack(map)
 end
 
+--[[
+    SPAWN：出生点下发（每个座位一个格子，1-based 行列）
+    payload = count(1) + count * (row(1) + col(1))
+]]
+function M.packSpawn(spawns)
+    local body = wire.u8(#spawns)
+    for _, s in ipairs(spawns) do
+        body = body .. wire.u8(s.row) .. wire.u8(s.col)
+    end
+    return wire.packHeader(wire.CMD.SPAWN, wire.ZERO_SID, 0) .. body
+end
+
 return M

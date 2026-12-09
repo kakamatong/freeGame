@@ -68,6 +68,10 @@ function Room:init(data)
     self.mapData = Map.createTest()
     self.mapPacket = proto.packMap(self.mapData)
 
+    -- 出生点：每个座位一个格子，随机但由服务端统一下发，保证各端一致
+    self.spawns = Map.pickSpawns(self.roomInfo.playerNum, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
+    self.spawnPacket = proto.packSpawn(self.spawns)
+
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
         tostring(self.roomInfo.udpPublicHost), tostring(self.roomInfo.udpPublicPort))
@@ -303,11 +307,17 @@ end
     给帧网关用：HELLO 完成、会话登记之后再取，网关直接单发给该客户端。
     避免“房间广播时该 sid 还没进会话表”的竞态，也不需要周期性重播。
 ]]
-function CMD.getInitPacket()
+function CMD.getInitPackets()
     if not roomInstance then
-        return nil
+        return {}
     end
-    return roomInstance.mapPacket
+    return { roomInstance.mapPacket, roomInstance.spawnPacket }
+end
+
+-- 兼容旧调用：只取第一个初始化包
+function CMD.getInitPacket()
+    local list = CMD.getInitPackets()
+    return list[1]
 end
 
 function CMD.getUdpEndpoint()

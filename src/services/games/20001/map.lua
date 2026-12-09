@@ -250,6 +250,43 @@ function M.createTest()
     return map
 end
 
+-- ---------------------------------------------------------------- 出生点
+
+--[[
+    随机挑出生格子（1-based 行列），尽量避开最外圈，彼此不重复
+    @param count 数量（座位数）
+    @param cols,rows 地图尺寸
+    @param seed 随机种子（默认用时间）
+    @return 数组 { {row=, col=}, ... }
+]]
+function M.pickSpawns(count, cols, rows, seed)
+    cols = cols or 12
+    rows = rows or 6
+    count = count or 2
+    seed = math.floor(tonumber(seed) or os.time() * 1000) % 2147483648
+
+    local function rand()
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return seed / 2147483648
+    end
+
+    -- 候选：避开最外圈，留出车体空间
+    local candidates = {}
+    for r = 2, rows - 1 do
+        for c = 2, cols - 1 do
+            candidates[#candidates + 1] = { row = r, col = c }
+        end
+    end
+
+    local spawns = {}
+    for i = 1, math.min(count, #candidates) do
+        local idx = math.floor(rand() * #candidates) + 1
+        spawns[i] = candidates[idx]
+        table.remove(candidates, idx)
+    end
+    return spawns
+end
+
 -- ---------------------------------------------------------------- 生成
 
 --[[
