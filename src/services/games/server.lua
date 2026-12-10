@@ -163,13 +163,12 @@ local function createGameRoom(roomType, gameid, players, gameData)
         roomType = roomType,
         shortRoomid = shortRoomid,
         gatewayUrl = gatewayUrl,
-        -- UDP 端点：优先 clusterConfig 的 game 节点配置，其次节点环境变量
+        -- UDP 监听地址（本机 bind 用，不进下发给客户端的包）
         udpHost = nodeValue("udpHost"),
         udpPort = tonumber(nodeValue("udpPort")),
-        udpPublicHost = nodeValue("udpPublicHost"),
-        udpPublicPort = tonumber(nodeValue("udpPublicPort")),
-        -- WebSocket 帧同步端点（浏览器端），与 UDP 共用同一套二进制协议
-        frameWsPublicUrl = nodeValue("frameWsUrl", "frameWsPublicUrl"),
+        -- 对外帧同步端点：统一 URL 形式，唯一来源是 clusterConfig 的 game 节点
+        udpUrl = nodeValue("udpUrl"),
+        frameWsUrl = nodeValue("frameWsUrl"),
     }
     
     -- 初始化房间服务
@@ -278,11 +277,7 @@ function CMD.getRoomEndpoints(gameid, roomid)
     local udpUrl = tostring(nodeValue("udpUrl") or "")
     if udpUrl == "" then
         local okUdp, udp = pcall(skynet.call, room, "lua", "getUdpEndpoint")
-        local host = (okUdp and type(udp) == "table" and udp.host) or ""
-        local port = (okUdp and type(udp) == "table" and udp.port) or 0
-        if host ~= "" and tonumber(port) and tonumber(port) > 0 then
-            udpUrl = string.format("udp://%s:%d", host, tonumber(port))
-        end
+        udpUrl = (okUdp and type(udp) == "table" and udp.url) or ""
     end
 
     return {

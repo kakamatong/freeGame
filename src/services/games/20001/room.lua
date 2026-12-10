@@ -50,13 +50,9 @@ function Room:init(data)
     self.roomInfo.gameStartTime = os.time()
     self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
 
-    -- UDP 端点信息由 games/server 从节点配置透传，供后续下发给客户端
-    self.roomInfo.udpHost = data.udpHost
-    self.roomInfo.udpPort = data.udpPort
-    self.roomInfo.udpPublicHost = data.udpPublicHost
-    self.roomInfo.udpPublicPort = data.udpPublicPort
-    -- 浏览器端帧同步使用 WebSocket 端点（与 UDP 同一套协议）
-    self.roomInfo.frameWsPublicUrl = data.frameWsPublicUrl
+    -- 帧同步端点由 games/server 从 clusterConfig 透传，统一 URL 形式
+    self.roomInfo.udpUrl = data.udpUrl
+    self.roomInfo.frameWsUrl = data.frameWsUrl
 
     -- 初始化匹配房玩家：BaseRoom.init 只记 playerids，players 表要在这里建
     self:_initMatchRoomPlayers(data)
@@ -101,9 +97,9 @@ function Room:init(data)
     })
     self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
 
-    log.info("%s Room20001:init players=%d udp=%s:%s",
+    log.info("%s Room20001:init players=%d udp=%s ws=%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
-        tostring(self.roomInfo.udpPublicHost), tostring(self.roomInfo.udpPublicPort))
+        tostring(self.roomInfo.udpUrl), tostring(self.roomInfo.frameWsUrl))
 end
 
 --[[
@@ -398,10 +394,11 @@ function CMD.getUdpEndpoint()
     if not roomInstance then
         return nil
     end
-    return {
-        host = roomInstance.roomInfo.udpPublicHost,
-        port = roomInstance.roomInfo.udpPublicPort,
-    }
+    local url = roomInstance.roomInfo.udpUrl
+    if not url or url == "" then
+        return nil
+    end
+    return { url = url }
 end
 
 -- 返回浏览器端帧同步端点（WebSocket 地址），未配置时为 nil
@@ -409,7 +406,7 @@ function CMD.getFrameEndpoint()
     if not roomInstance then
         return nil
     end
-    local url = roomInstance.roomInfo.frameWsPublicUrl
+    local url = roomInstance.roomInfo.frameWsUrl
     if not url or url == "" then
         return nil
     end

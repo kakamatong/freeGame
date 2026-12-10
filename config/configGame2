@@ -28,12 +28,9 @@ protocol = "ws"
 -- UDP 网关（坦克大战 20001 骨架）
 udpHost = "0.0.0.0"
 udpPort = 9011
-udpPublicHost = "minigame.qiudaoyu.xyz"
-udpPublicPort = 9011
 
 -- WebSocket 帧网关（浏览器端帧同步，与 UDP 共用 16 字节信封）
 frameWsPort = 9031
-frameWsPublicUrl = "ws://192.168.1.219:9031"
 certfile = "./cert/server-cert.pem"
 keyfile = "./cert/server-key.key"
 enablessl = "true"
