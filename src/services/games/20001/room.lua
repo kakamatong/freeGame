@@ -62,7 +62,6 @@ function Room:init(data)
     self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
     self.lastInputs = {}   -- seat -> 最近一次输入
     self.running = false
-    self.logic = Logic.new(data.roomid)
 
     -- 地图：当前用硬编码测试图验证绘制链路，之后替换为关卡表 / Map.generate(seed)
     self.mapData = Map.createTest()
@@ -86,6 +85,18 @@ function Room:init(data)
 
     -- 基础玩法参数：速度、子弹、血量、队伍等统一由服务端下发
     self.configPacket = proto.packGameConfig(config.GAME_PARAMS, teamFlags)
+
+    -- 服务端权威战斗世界
+    self.logic = Logic.new({
+        roomid = data.roomid,
+        map = self.mapData,
+        spawns = self.spawns,
+        params = config.GAME_PARAMS,
+        teamFlags = teamFlags,
+        maxHp = config.GAME_PARAMS.TANK_HP or 1,
+        friendlyFire = config.GAME_PARAMS.FRIENDLY_FIRE ~= false,
+    })
+    self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot())
 
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
@@ -133,7 +144,7 @@ function Room:onTick()
             end
         end
 
-        self.logic:step(entries)
+        local snapshot = self.logic:step(entries)
 
         -- 同一帧广播给所有在线的帧网关（UDP / WebSocket 各一份）
         local packet = proto.packFrame(self.frame, entries)
@@ -141,6 +152,27 @@ function Room:onTick()
             local gate = skynet.localname(gateName)
             if gate then
                 skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, packet)
+            end
+        end
+
+        -- 权威快照 10Hz；状态哈希 2 秒一次
+        if self.frame % 3 == 0 then
+            local snapPacket, snapBody = proto.packSnapshot(snapshot)
+            self.latestSnapshotPacket = snapPacket
+            for _, gateName in ipairs(FRAME_GATES) do
+                local gate = skynet.localname(gateName)
+                if gate then
+                    skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, snapPacket)
+                end
+            end
+            if self.frame % 60 == 0 then
+                local hashPacket = proto.packStateHash(self.frame, Map.crc16(snapBody))
+                for _, gateName in ipairs(FRAME_GATES) do
+                    local gate = skynet.localname(gateName)
+                    if gate then
+                        skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, hashPacket)
+                    end
+                end
             end
         end
 
@@ -226,8 +258,10 @@ function Room:udpHello(userid, token)
     for _, id in pairs(self.roomInfo.playerids) do
         if id == userid then
             -- TODO: 校验 udpToken（短时效 HMAC，绑定 userid + roomid）
-            -- 注意：HELLO 到达房间时，网关还没把 sid 登记进房间会话表，
-            -- 这里广播地图这个客户端自己收不到，靠 onTick 里的定时补发兜底
+            local player = self.players[userid]
+            if player then
+                player.status = config.PLAYER_STATUS.PLAYING
+            end
             return true, self:getPlayerSeat(userid), self.frame
         end
     end
@@ -269,6 +303,11 @@ function Room:udpTimeout(sid, userid)
     local p = self.players[userid]
     if p then
         p.status = config.PLAYER_STATUS.OFFLINE
+        local seat = self:getPlayerSeat(userid)
+        if seat then
+            -- 掉线期间按中立输入推进，避免幽灵车继续移动/开火
+            self.lastInputs[seat] = { buttons = 0, aim = 0 }
+        end
     end
     log.info("%s Room20001 udp timeout userid=%s sid=%s",
         self:getRoomLogTag(), tostring(userid), tostring(sid))
@@ -338,7 +377,7 @@ function CMD.getInitPackets()
     if not roomInstance then
         return {}
     end
-    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket }
+    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket, roomInstance.latestSnapshotPacket }
 end
 
 -- 兼容旧调用：只取第一个初始化包

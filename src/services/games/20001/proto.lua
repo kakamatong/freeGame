@@ -141,4 +141,70 @@ function M.packGameConfig(params, teamFlags)
     return wire.packHeader(wire.CMD.GAME_CONFIG, wire.ZERO_SID, 0) .. body
 end
 
+--[[
+    SNAPSHOT / STATE_HASH（服务端权威状态）
+    快照字段：
+      frame(u32) + tankCount(u8) + tanks + bulletCount(u8) + bullets
+      tank: seat(u8) x(i32/100) y(i32/100) heading(i16/1000) hp(u8) alive(u8) team(u8) cooldown(u16)
+      bullet: id(u16) ownerSeat(u8) ownerTeam(u8) x(i32/100) y(i32/100)
+              dx(i16/10000) dy(i16/10000) bounces(u8) lifeMs(u16)
+]]
+
+local function i32(n)
+    n = math.floor(tonumber(n) or 0)
+    if n < 0 then n = n + 4294967296 end
+    return wire.u32(n)
+end
+
+local function i16(n)
+    n = math.floor(tonumber(n) or 0)
+    if n < 0 then n = n + 65536 end
+    return wire.u16(n)
+end
+
+local function clamp(v, lo, hi)
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+-- 打包快照 payload，返回 payload 和完整包
+function M.packSnapshot(snapshot)
+    local tanks = snapshot.tanks or {}
+    local bullets = snapshot.bullets or {}
+    local body = wire.u32(snapshot.frame or 0) .. wire.u8(#tanks)
+    for _, t in ipairs(tanks) do
+        body = body
+            .. wire.u8(clamp(t.seat, 0, 255))
+            .. i32((t.x or 0) * 100)
+            .. i32((t.y or 0) * 100)
+            .. i16((t.heading or 0) * 1000)
+            .. wire.u8(clamp(t.hp or 0, 0, 255))
+            .. wire.u8(t.alive and 1 or 0)
+            .. wire.u8(clamp(t.team or 0, 0, 15))
+            .. wire.u16(clamp(t.fireCooldown or 0, 0, 65535))
+    end
+    body = body .. wire.u8(clamp(#bullets, 0, 255))
+    for _, b in ipairs(bullets) do
+        body = body
+            .. wire.u16(clamp(b.id or 0, 0, 65535))
+            .. wire.u8(clamp(b.ownerSeat or 0, 0, 255))
+            .. wire.u8(clamp(b.ownerTeam or 0, 0, 15))
+            .. i32((b.x or 0) * 100)
+            .. i32((b.y or 0) * 100)
+            .. i16((b.dx or 0) * 10000)
+            .. i16((b.dy or 0) * 10000)
+            .. wire.u8(clamp(b.bounces or 0, 0, 255))
+            .. wire.u16(clamp(b.lifeMs or 0, 0, 65535))
+    end
+    local packet = wire.packHeader(wire.CMD.SNAPSHOT, wire.ZERO_SID, snapshot.frame or 0) .. body
+    return packet, body
+end
+
+function M.packStateHash(frame, hash)
+    return wire.packHeader(wire.CMD.STATE_HASH, wire.ZERO_SID, frame or 0)
+        .. wire.u32(frame or 0)
+        .. wire.u16(hash or 0)
+end
+
 return M
