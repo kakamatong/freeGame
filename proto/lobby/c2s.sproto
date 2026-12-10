@@ -176,6 +176,9 @@ joinPrivateRoom 13 {
         rule 5 : string
         shortRoomid 6 : integer
         gatewayUrl 7 : string
+        udpHost 8 : string
+        udpPort 9 : integer
+        frameWsUrl 10 : string
     }
 }
 
@@ -194,6 +197,9 @@ createPrivateRoom 14 {
         addr 5 : string
         rule 6 : string
         gatewayUrl 7 : string
+        udpHost 8 : string
+        udpPort 9 : integer
+        frameWsUrl 10 : string
     }
 }
 

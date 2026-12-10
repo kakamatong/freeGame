@@ -261,6 +261,26 @@ end
 @param roomid 房间ID
 @return { host, port } 或 nil
 ]]
+--[[
+取房间所在节点对外的帧同步端点（UDP + WebSocket），用于匹配/好友房成功时直接下发
+@param gameid 游戏ID
+@param roomid 房间ID
+@return table|nil { udpHost, udpPort, frameWsUrl }
+]]
+function CMD.getRoomEndpoints(gameid, roomid)
+    local b, room = checkHaveRoom(gameid, roomid)
+    if not b or not room then
+        return nil
+    end
+    local okUdp, udp = pcall(skynet.call, room, "lua", "getUdpEndpoint")
+    local okWs, ws = pcall(skynet.call, room, "lua", "getFrameEndpoint")
+    return {
+        udpHost = (okUdp and type(udp) == "table" and udp.host) or "",
+        udpPort = (okUdp and type(udp) == "table" and udp.port) or 0,
+        frameWsUrl = (okWs and type(ws) == "table" and ws.url) or "",
+    }
+end
+
 function CMD.getUdpEndpoint(gameid, roomid)
     local b, room = checkHaveRoom(gameid, roomid)
     if not b or not room then

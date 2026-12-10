@@ -148,7 +148,8 @@ function REQUEST:createPrivateRoom(args)
 	log.info("createPrivateRoom %s", args.rule)
 	local roomid, addr, shortRoomid, gatewayUrl = call(svrPrivateRoom, "createPrivateRoom", userid, args.gameid,
 		args.rule)
-
+	-- 房间所在节点的帧同步端点，随创建结果一起下发
+	local ep = callTo(addr, "game1", "getRoomEndpoints", args.gameid, roomid) or {}
 	if not roomid then
 		return { code = 0, msg = "创建失败" }
 	end
@@ -159,6 +160,9 @@ function REQUEST:createPrivateRoom(args)
 		gameid = args.gameid,
 		rule = args.rule,
 		gatewayUrl = gatewayUrl,
+		udpHost = ep.udpHost or "",
+		udpPort = ep.udpPort or 0,
+		frameWsUrl = ep.frameWsUrl or "",
 		code = 1,
 		msg = "创建成功"
 	}
@@ -193,6 +197,7 @@ function REQUEST:joinPrivateRoom(args)
 		if not b then
 			return { code = 0, msg = msg }
 		else
+			local ep = callTo(info.addr, "game1", "getRoomEndpoints", info.gameid, info.roomid) or {}
 			return {
 				code = 1,
 				msg = "加入成功",
@@ -200,6 +205,9 @@ function REQUEST:joinPrivateRoom(args)
 				gameid = info.gameid,
 				addr = info.addr,
 				gatewayUrl = info.gatewayUrl,
+				udpHost = ep.udpHost or "",
+				udpPort = ep.udpPort or 0,
+				frameWsUrl = ep.frameWsUrl or "",
 				shortRoomid = info.shortRoomid,
 				rule = info.rule
 			}
