@@ -167,8 +167,6 @@ function Room:onTick()
             end
             if self.frame % 60 == 0 then
                 local hash = self.logic:hash()
-                log.info("%s STATE_HASH frame=%d hash=%d text=%s",
-                    self:getRoomLogTag(), self.frame, hash, self.logic:hashText())
                 local hashPacket = proto.packStateHash(self.frame, hash)
                 for _, gateName in ipairs(FRAME_GATES) do
                     local gate = skynet.localname(gateName)
