@@ -666,15 +666,21 @@ function M:snapshot()
     return { frame = self.frame, tanks = tanks, bullets = bullets }
 end
 
+local function q(v, scale)
+    return math.floor((tonumber(v) or 0) * scale + 0.5)
+end
+
 function M:hash()
     local parts = { "v1", tostring(self.frame) }
     for _, t in ipairs(self.tanks) do
-        parts[#parts + 1] = string.format("%d,%.2f,%.2f,%.3f,%d,%d,%d;",
-            t.seat, t.x, t.y, t.heading, t.hp, t.alive and 1 or 0, t.team)
+        parts[#parts + 1] = string.format("%d,%d,%d,%d,%d,%d,%d;",
+            t.seat, q(t.x, 100), q(t.y, 100), q(t.heading, 1000),
+            t.hp, t.alive and 1 or 0, t.team)
     end
     for _, b in ipairs(self.bullets) do
-        parts[#parts + 1] = string.format("%d,%d,%d,%.2f,%.2f,%.4f,%.4f,%d,%d;",
-            b.id, b.ownerSeat, b.ownerTeam, b.x, b.y, b.dx, b.dy, b.bounces, b.lifeMs)
+        parts[#parts + 1] = string.format("%d,%d,%d,%d,%d,%d,%d,%d,%d;",
+            b.id, b.ownerSeat, b.ownerTeam, q(b.x, 100), q(b.y, 100),
+            q(b.dx, 10000), q(b.dy, 10000), b.bounces, q(b.lifeMs, 1))
     end
     return Map.crc16(table.concat(parts))
 end

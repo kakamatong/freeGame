@@ -253,6 +253,11 @@ local function onPacket(msg, addr)
         send(addr, proto.packHeader(proto.CMD.PONG, sid, seq) .. (payload or ""))
     elseif cmd == proto.CMD.BYE then
         removePeer(sid, true)
+    elseif cmd == proto.CMD.SNAPSHOT_REQ then
+        local ok, packet = pcall(skynet.call, p.room, "lua", "getLatestSnapshotPacket")
+        if ok and packet then
+            send(addr, packet)
+        end
     end
 end
 

@@ -166,7 +166,7 @@ function Room:onTick()
                 end
             end
             if self.frame % 60 == 0 then
-                local hashPacket = proto.packStateHash(self.frame, Map.crc16(snapBody))
+                local hashPacket = proto.packStateHash(self.frame, self.logic:hash())
                 for _, gateName in ipairs(FRAME_GATES) do
                     local gate = skynet.localname(gateName)
                     if gate then
@@ -384,6 +384,13 @@ end
 function CMD.getInitPacket()
     local list = CMD.getInitPackets()
     return list[1]
+end
+
+function CMD.getLatestSnapshotPacket()
+    if not roomInstance then
+        return nil
+    end
+    return roomInstance.latestSnapshotPacket
 end
 
 function CMD.getUdpEndpoint()
