@@ -265,18 +265,28 @@ end
 取房间所在节点对外的帧同步端点（UDP + WebSocket），用于匹配/好友房成功时直接下发
 @param gameid 游戏ID
 @param roomid 房间ID
-@return table|nil { udpHost, udpPort, frameWsUrl }
+@return table|nil { udpUrl, frameWsUrl }，两者都是 URL 形式
 ]]
 function CMD.getRoomEndpoints(gameid, roomid)
     local b, room = checkHaveRoom(gameid, roomid)
     if not b or not room then
         return nil
     end
-    local okUdp, udp = pcall(skynet.call, room, "lua", "getUdpEndpoint")
     local okWs, ws = pcall(skynet.call, room, "lua", "getFrameEndpoint")
+
+    -- UDP 也统一下发成 URL；优先用集群配置里的 udpUrl，没有再按房间的 host/port 拼
+    local udpUrl = tostring(nodeValue("udpUrl") or "")
+    if udpUrl == "" then
+        local okUdp, udp = pcall(skynet.call, room, "lua", "getUdpEndpoint")
+        local host = (okUdp and type(udp) == "table" and udp.host) or ""
+        local port = (okUdp and type(udp) == "table" and udp.port) or 0
+        if host ~= "" and tonumber(port) and tonumber(port) > 0 then
+            udpUrl = string.format("udp://%s:%d", host, tonumber(port))
+        end
+    end
+
     return {
-        udpHost = (okUdp and type(udp) == "table" and udp.host) or "",
-        udpPort = (okUdp and type(udp) == "table" and udp.port) or 0,
+        udpUrl = udpUrl,
         frameWsUrl = (okWs and type(ws) == "table" and ws.url) or "",
     }
 end

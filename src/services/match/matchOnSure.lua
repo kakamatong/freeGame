@@ -155,8 +155,7 @@ function matchOnSure.checkOnSure()
                             gameid = v.gameid,
                             addr = addr,
                             gatewayUrl = gatewayUrl,
-                            udpHost = ep.udpHost or "",
-                            udpPort = ep.udpPort or 0,
+                            udpUrl = ep.udpUrl or "",
                             frameWsUrl = ep.frameWsUrl or "",
                         })
                     end

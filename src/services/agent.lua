@@ -147,8 +147,7 @@ function REQUEST:createPrivateRoom(args)
 				.shortRoomid,
 			addr = status.addr,
 			gatewayUrl = status.gatewayUrl,
-			udpHost = ep.udpHost or "",
-			udpPort = ep.udpPort or 0,
+			udpUrl = ep.udpUrl or "",
 			frameWsUrl = ep.frameWsUrl or "",
 		}
 	end
@@ -168,8 +167,7 @@ function REQUEST:createPrivateRoom(args)
 		gameid = args.gameid,
 		rule = args.rule,
 		gatewayUrl = gatewayUrl,
-		udpHost = ep.udpHost or "",
-		udpPort = ep.udpPort or 0,
+		udpUrl = ep.udpUrl or "",
 		frameWsUrl = ep.frameWsUrl or "",
 		code = 1,
 		msg = "创建成功"
@@ -195,8 +193,7 @@ function REQUEST:joinPrivateRoom(args)
 				.shortRoomid,
 			addr = status.addr,
 			gatewayUrl = status.gatewayUrl,
-			udpHost = ep.udpHost or "",
-			udpPort = ep.udpPort or 0,
+			udpUrl = ep.udpUrl or "",
 			frameWsUrl = ep.frameWsUrl or "",
 		}
 	end
@@ -221,8 +218,7 @@ function REQUEST:joinPrivateRoom(args)
 				gameid = info.gameid,
 				addr = info.addr,
 				gatewayUrl = info.gatewayUrl,
-				udpHost = ep.udpHost or "",
-				udpPort = ep.udpPort or 0,
+				udpUrl = ep.udpUrl or "",
 				frameWsUrl = ep.frameWsUrl or "",
 				shortRoomid = info.shortRoomid,
 				rule = info.rule
