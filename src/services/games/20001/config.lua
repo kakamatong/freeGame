@@ -12,7 +12,7 @@ local config = {
         C2S = "game20001_c2s",
         S2C = "game20001_s2c",
     },
-    MAX_PLAYERS = 10,       -- 单房最大人数
+    MAX_PLAYERS = 8,        -- 单房最大人数（与客户端箱体上限 MAX_TANKS 对齐）
     MAX_TEAMS = 16,         -- 最多 16 个队伍（team 0~15）
     LOGIC_FPS = 30,         -- 逻辑帧率
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
