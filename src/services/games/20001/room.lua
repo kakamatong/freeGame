@@ -300,11 +300,6 @@ function Room:udpInput(sid, userid, seat, payload)
         return
     end
 
-    -- 迟到的高延迟输入（目标帧已推进过）落到下一帧，避免按键被直接丢掉
-    if frame <= self.frame then
-        frame = self.frame + 1
-    end
-
     self.inputs[frame] = self.inputs[frame] or {}
     self.inputs[frame][seat] = {
         buttons = buttons,
