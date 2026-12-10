@@ -151,13 +151,14 @@ end
 ]]
 
 local function i32(n)
-    n = math.floor(tonumber(n) or 0)
+    -- 四舍五入，必须与 Logic:hash 的 q() 和客户端 Math.round 一致
+    n = math.floor((tonumber(n) or 0) + 0.5)
     if n < 0 then n = n + 4294967296 end
     return wire.u32(n)
 end
 
 local function i16(n)
-    n = math.floor(tonumber(n) or 0)
+    n = math.floor((tonumber(n) or 0) + 0.5)
     if n < 0 then n = n + 65536 end
     return wire.u16(n)
 end
