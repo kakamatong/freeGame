@@ -10,3 +10,10 @@ pong 1 {
     request {
     }
 }
+
+# 房间结束：code 见 config.ROOM_END_FLAG（1 正常结束，2/3 超时）
+roomEnd 2 {
+    request {
+        code 0 : integer
+    }
+}

@@ -351,6 +351,9 @@ function Room:roomEnd(code)
         end
     end
 
+    -- 通知客户端房间结束（wss 控制通道；帧同步通道随后会被关掉）
+    self:sendToAllClient("roomEnd", { code = code })
+
     -- 玩家状态回大厅（与 privateRoom 的 roomEnd 一致），否则 user 表里一直停在房间里
     for _, userid in ipairs(self.roomInfo.playerids) do
         if not self:isRobotByUserid(userid) then
