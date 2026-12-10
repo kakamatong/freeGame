@@ -121,24 +121,33 @@ matchConfig.robot = {
 
 -- 获取配置（供match.lua和matchOnSure.lua调用）
 function matchConfig.get(gameid, queueid)
+    local result = {}
+    for k, v in pairs(matchConfig.default) do
+        result[k] = v
+    end
+
     local gameCfg = matchConfig.games[gameid]
     if not gameCfg then
-        return matchConfig.default
+        return result
+    end
+
+    -- 游戏级开关（robotEnabled / queueNum 等）也要往下继承。
+    -- 之前只合并了 queue 子表，导致 game 上的 robotEnabled = false 被丢掉，
+    -- 回落到默认 true，于是排队一会儿就补机器人。
+    for k, v in pairs(gameCfg) do
+        if type(k) ~= "number" then
+            result[k] = v
+        end
     end
 
     local queueCfg = gameCfg[queueid]
     if queueCfg then
-        local result = {}
-        for k, v in pairs(matchConfig.default) do
-            result[k] = v
-        end
         for k, v in pairs(queueCfg) do
             result[k] = v
         end
-        return result
     end
 
-    return matchConfig.default
+    return result
 end
 
 return matchConfig
