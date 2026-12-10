@@ -133,6 +133,11 @@ end
 function REQUEST:createPrivateRoom(args)
 	local status = userStatus(userid)
 	if status and status.gameid > 0 and status.roomid ~= "" then
+		-- 已在房间：顺带把该房间的帧同步端点取回来
+		local ep = {}
+		if status.addr and status.addr ~= "" then
+			ep = callTo(status.addr, "game1", "getRoomEndpoints", status.gameid, status.roomid) or {}
+		end
 		return {
 			code = 0,
 			msg = "已经在游戏中",
@@ -141,7 +146,10 @@ function REQUEST:createPrivateRoom(args)
 			shortRoomid = status
 				.shortRoomid,
 			addr = status.addr,
-			gatewayUrl = status.gatewayUrl
+			gatewayUrl = status.gatewayUrl,
+			udpHost = ep.udpHost or "",
+			udpPort = ep.udpPort or 0,
+			frameWsUrl = ep.frameWsUrl or "",
 		}
 	end
 
@@ -173,6 +181,11 @@ end
 function REQUEST:joinPrivateRoom(args)
 	local status = userStatus(userid)
 	if status and status.gameid > 0 and status.roomid ~= "" then
+		-- 已在房间：顺带把该房间的帧同步端点取回来
+		local ep = {}
+		if status.addr and status.addr ~= "" then
+			ep = callTo(status.addr, "game1", "getRoomEndpoints", status.gameid, status.roomid) or {}
+		end
 		return {
 			code = 0,
 			msg = "已经在游戏中",
@@ -181,7 +194,10 @@ function REQUEST:joinPrivateRoom(args)
 			shortRoomid = status
 				.shortRoomid,
 			addr = status.addr,
-			gatewayUrl = status.gatewayUrl
+			gatewayUrl = status.gatewayUrl,
+			udpHost = ep.udpHost or "",
+			udpPort = ep.udpPort or 0,
+			frameWsUrl = ep.frameWsUrl or "",
 		}
 	end
 
