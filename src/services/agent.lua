@@ -130,13 +130,25 @@ function REQUEST:updateUserNameAndHeadurl(args)
 end
 
 -- 创建房间
+-- 取房间节点的帧同步端点；失败只返回空表，不影响建房/进房
+local function roomEndpoints(addr, gameid, roomid)
+	if not addr or addr == "" then
+		return {}
+	end
+	local ok, ep = pcall(callTo, addr, "game1", "getRoomEndpoints", gameid, roomid)
+	if ok and type(ep) == "table" then
+		return ep
+	end
+	return {}
+end
+
 function REQUEST:createPrivateRoom(args)
 	local status = userStatus(userid)
 	if status and status.gameid > 0 and status.roomid ~= "" then
 		-- 已在房间：顺带把该房间的帧同步端点取回来
 		local ep = {}
 		if status.addr and status.addr ~= "" then
-			ep = callTo(status.addr, "game1", "getRoomEndpoints", status.gameid, status.roomid) or {}
+			ep = roomEndpoints(status.addr, status.gameid, status.roomid)
 		end
 		return {
 			code = 0,
@@ -156,7 +168,7 @@ function REQUEST:createPrivateRoom(args)
 	local roomid, addr, shortRoomid, gatewayUrl = call(svrPrivateRoom, "createPrivateRoom", userid, args.gameid,
 		args.rule)
 	-- 房间所在节点的帧同步端点，随创建结果一起下发
-	local ep = callTo(addr, "game1", "getRoomEndpoints", args.gameid, roomid) or {}
+	local ep = roomEndpoints(addr, args.gameid, roomid)
 	if not roomid then
 		return { code = 0, msg = "创建失败" }
 	end
@@ -182,7 +194,7 @@ function REQUEST:joinPrivateRoom(args)
 		-- 已在房间：顺带把该房间的帧同步端点取回来
 		local ep = {}
 		if status.addr and status.addr ~= "" then
-			ep = callTo(status.addr, "game1", "getRoomEndpoints", status.gameid, status.roomid) or {}
+			ep = roomEndpoints(status.addr, status.gameid, status.roomid)
 		end
 		return {
 			code = 0,
@@ -210,7 +222,7 @@ function REQUEST:joinPrivateRoom(args)
 		if not b then
 			return { code = 0, msg = msg }
 		else
-			local ep = callTo(info.addr, "game1", "getRoomEndpoints", info.gameid, info.roomid) or {}
+			local ep = roomEndpoints(info.addr, info.gameid, info.roomid)
 			return {
 				code = 1,
 				msg = "加入成功",

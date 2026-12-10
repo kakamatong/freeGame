@@ -267,22 +267,17 @@ end
 @return table|nil { udpUrl, frameWsUrl }，两者都是 URL 形式
 ]]
 function CMD.getRoomEndpoints(gameid, roomid)
-    local b, room = checkHaveRoom(gameid, roomid)
-    if not b or not room then
+    -- 只读集群配置，**不要**再 call 房间服务：
+    -- 10001/10002/10003 的 room 没有 getUdpEndpoint/getFrameEndpoint，
+    -- 而且它们的 dispatch 对未知命令不 ret，skynet.call 会永久挂起，
+    -- 直接把匹配 tick 卡死（2026-12-10 线上事故）。
+    local b = checkHaveRoom(gameid, roomid)
+    if not b then
         return nil
     end
-    local okWs, ws = pcall(skynet.call, room, "lua", "getFrameEndpoint")
-
-    -- UDP 也统一下发成 URL；优先用集群配置里的 udpUrl，没有再按房间的 host/port 拼
-    local udpUrl = tostring(nodeValue("udpUrl") or "")
-    if udpUrl == "" then
-        local okUdp, udp = pcall(skynet.call, room, "lua", "getUdpEndpoint")
-        udpUrl = (okUdp and type(udp) == "table" and udp.url) or ""
-    end
-
     return {
-        udpUrl = udpUrl,
-        frameWsUrl = (okWs and type(ws) == "table" and ws.url) or "",
+        udpUrl = tostring(nodeValue("udpUrl") or ""),
+        frameWsUrl = tostring(nodeValue("frameWsUrl") or ""),
     }
 end
 
