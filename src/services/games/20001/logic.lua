@@ -670,7 +670,7 @@ local function q(v, scale)
     return math.floor((tonumber(v) or 0) * scale + 0.5)
 end
 
-function M:hash()
+function M:hashText()
     local parts = { "v1", tostring(self.frame) }
     for _, t in ipairs(self.tanks) do
         parts[#parts + 1] = string.format("%d,%d,%d,%d,%d,%d,%d;",
@@ -682,7 +682,11 @@ function M:hash()
             b.id, b.ownerSeat, b.ownerTeam, q(b.x, 100), q(b.y, 100),
             q(b.dx, 10000), q(b.dy, 10000), b.bounces, q(b.lifeMs, 1))
     end
-    return Map.crc16(table.concat(parts))
+    return table.concat(parts)
+end
+
+function M:hash()
+    return Map.crc16(self:hashText())
 end
 
 return M
