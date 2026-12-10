@@ -39,8 +39,6 @@ gameRoomReady 4 {
         roomid 1 : string
         addr 2 : string
         gatewayUrl 3 : string
-        udpUrl 4 : string
-        frameWsUrl 5 : string
     }
 }
 

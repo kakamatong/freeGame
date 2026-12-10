@@ -260,27 +260,6 @@ end
 @param roomid 房间ID
 @return { host, port } 或 nil
 ]]
---[[
-取房间所在节点对外的帧同步端点（UDP + WebSocket），用于匹配/好友房成功时直接下发
-@param gameid 游戏ID
-@param roomid 房间ID
-@return table|nil { udpUrl, frameWsUrl }，两者都是 URL 形式
-]]
-function CMD.getRoomEndpoints(gameid, roomid)
-    -- 只读集群配置，**不要**再 call 房间服务：
-    -- 10001/10002/10003 的 room 没有 getUdpEndpoint/getFrameEndpoint，
-    -- 而且它们的 dispatch 对未知命令不 ret，skynet.call 会永久挂起，
-    -- 直接把匹配 tick 卡死（2026-12-10 线上事故）。
-    local b = checkHaveRoom(gameid, roomid)
-    if not b then
-        return nil
-    end
-    return {
-        udpUrl = tostring(nodeValue("udpUrl") or ""),
-        frameWsUrl = tostring(nodeValue("frameWsUrl") or ""),
-    }
-end
-
 function CMD.getUdpEndpoint(gameid, roomid)
     local b, room = checkHaveRoom(gameid, roomid)
     if not b or not room then

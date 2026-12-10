@@ -144,12 +144,6 @@ function matchOnSure.checkOnSure()
             local roomid,addr,gatewayUrl = onSureSuccess(i, v)
             i = i - 1
             if roomid then
-                -- 房间所在节点的帧同步端点：UDP 与 WebSocket 各一份，直接随 gameRoomReady 下发
-                -- 端点只是附加信息，取失败也不能影响开局
-                local okEp, ep = pcall(callTo, addr, "game1", "getRoomEndpoints", v.gameid, roomid)
-                if not okEp or type(ep) ~= "table" then
-                    ep = {}
-                end
                 for _, userid in ipairs(v.playerids) do
                     setUserStatus(userid, gConfig.USER_STATUS.GAMEING, v.gameid, roomid, addr, gatewayUrl)
                     if v.data.robots and isRobot(userid, v.data.robots) then
@@ -159,8 +153,6 @@ function matchOnSure.checkOnSure()
                             gameid = v.gameid,
                             addr = addr,
                             gatewayUrl = gatewayUrl,
-                            udpUrl = ep.udpUrl or "",
-                            frameWsUrl = ep.frameWsUrl or "",
                         })
                     end
                 end

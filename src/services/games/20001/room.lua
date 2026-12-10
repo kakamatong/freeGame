@@ -57,6 +57,9 @@ function Room:init(data)
     -- 初始化匹配房玩家：BaseRoom.init 只记 playerids，players 表要在这里建
     self:_initMatchRoomPlayers(data)
 
+    -- 加载 sproto 协议：客户端进游戏区后要用 clientReady 取帧同步端点
+    self:loadSproto()
+
     self.frame = 0
     self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
     self.lastInputs = {}   -- seat -> 最近一次输入
@@ -434,6 +437,74 @@ function CMD.udpTimeout(sid, userid)
         roomInstance:udpTimeout(sid, userid)
     end
 end
+
+-- 客户端请求（wss 进房后的控制消息）
+local REQUEST = {}
+
+-- 客户端进游戏区后上报 ready：回帧同步端点（URL 形式）
+function REQUEST:clientReady(userid, args)
+    if not roomInstance then
+        return { code = 0, udpUrl = "", frameWsUrl = "" }
+    end
+    log.info("%s clientReady userid=%d udp=%s ws=%s", roomInstance:getRoomLogTag(), userid,
+        tostring(roomInstance.roomInfo.udpUrl), tostring(roomInstance.roomInfo.frameWsUrl))
+    return {
+        code = 1,
+        udpUrl = roomInstance.roomInfo.udpUrl or "",
+        frameWsUrl = roomInstance.roomInfo.frameWsUrl or "",
+    }
+end
+
+-- 客户端请求分发
+local function request(fd, name, args, response)
+    if not roomInstance then
+        log.error("Room20001 request error: roomInstance not initialized")
+        return
+    end
+    local userid = roomInstance:getUseridByFd(fd)
+    if not userid then
+        log.error("%s request fd %d not found userid", roomInstance:getRoomLogTag(), fd)
+        return
+    end
+    local func = REQUEST[name]
+    if not func then
+        log.error("%s request method %s not found", roomInstance:getRoomLogTag(), name)
+        return
+    end
+    local res = func(REQUEST, userid, args)
+    if response and res then
+        return response(res)
+    end
+end
+
+-- 注册客户端协议：wsGameGate 把客户端包转发到房间的 PTYPE_CLIENT
+skynet.register_protocol {
+    name = "client",
+    id = skynet.PTYPE_CLIENT,
+    unpack = function (msg, sz)
+        local str = skynet.tostring(msg, sz)
+        if roomInstance and roomInstance.host then
+            return roomInstance.host:dispatch(str, sz)
+        end
+        return nil
+    end,
+    dispatch = function (fd, _, type, ...)
+        log.info("%s room dispatch fd %d, type %s", roomInstance:getRoomLogTag(), fd, type)
+        skynet.ignoreret()
+        if type == "REQUEST" then
+            local ok, result = pcall(request, fd, ...)
+            if ok then
+                if result and roomInstance then
+                    roomInstance:send_package(fd, result)
+                end
+            else
+                log.error("%s %s", roomInstance:getRoomLogTag(), result)
+            end
+        else
+            log.error("Room20001 unsupported client type %s", tostring(type))
+        end
+    end
+}
 
 skynet.start(function()
     skynet.dispatch("lua", function(session, source, cmd, ...)

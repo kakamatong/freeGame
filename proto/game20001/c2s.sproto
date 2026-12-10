@@ -13,3 +13,15 @@ ping 1 {
     response {
     }
 }
+
+# 客户端进游戏区后上报 ready；返回该房间节点的帧同步端点（URL 形式）
+clientReady 2 {
+    request {
+        ready 0 : integer
+    }
+    response {
+        code 0 : integer
+        udpUrl 1 : string
+        frameWsUrl 2 : string
+    }
+}
