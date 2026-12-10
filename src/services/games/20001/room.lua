@@ -23,6 +23,9 @@ local Map = require "games.20001.map"
 -- 帧同步网关列表：微信走 UDP，浏览器走 WebSocket，房间帧需要同时广播到两侧
 local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
 
+-- 快照下发间隔（帧），由配置决定，便于按带宽整体降频
+local SNAPSHOT_EVERY_FRAMES = math.max(1, math.floor(tonumber(config.SNAPSHOT_EVERY_FRAMES) or 3))
+
 local Room = {}
 setmetatable(Room, { __index = BaseRoom })
 Room.__index = Room
@@ -155,8 +158,8 @@ function Room:onTick()
             end
         end
 
-        -- 权威快照 10Hz；状态哈希随快照一起下发
-        if self.frame % 3 == 0 then
+        -- 权威快照；状态哈希随快照一起下发（间隔见 config.SNAPSHOT_EVERY_FRAMES）
+        if self.frame % SNAPSHOT_EVERY_FRAMES == 0 then
             local snapPacket = proto.packSnapshot(snapshot, self.logic:hash())
             self.latestSnapshotPacket = snapPacket
             for _, gateName in ipairs(FRAME_GATES) do

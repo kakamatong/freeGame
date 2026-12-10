@@ -18,6 +18,8 @@ local config = {
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
     MAP_ROWS = 6,           -- 地图行数
+    -- 权威快照下发间隔（帧）：3 = 10Hz，6 = 5Hz，60 = 0.5Hz；包里自带状态哈希，改这个数字即可整体降频
+    SNAPSHOT_EVERY_FRAMES = 3,
 
     -- 基础玩法参数：统一由服务端下发给客户端，客户端不再写死
     GAME_PARAMS = {
