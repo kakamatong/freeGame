@@ -336,14 +336,35 @@ end
 
 -- 房间结束
 function Room:roomEnd(code)
+    -- 幂等：结算和超时可能同时触发
+    if self.roomInfo.roomStatus == config.ROOM_STATUS.END then
+        return
+    end
     self.running = false
+    self.roomInfo.roomStatus = config.ROOM_STATUS.END
+
+    -- 关闭帧网关里的房间（UDP / WebSocket 各一份）
     for _, gateName in ipairs(FRAME_GATES) do
         local gate = skynet.localname(gateName)
         if gate then
             skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
         end
     end
-    self:destroy()
+
+    -- 玩家状态回大厅（与 privateRoom 的 roomEnd 一致），否则 user 表里一直停在房间里
+    for _, userid in ipairs(self.roomInfo.playerids) do
+        if not self:isRobotByUserid(userid) then
+            self:setUserStatus(userid, self.gConfig.USER_STATUS.ONLINE, 0, 0, "", 0, "")
+        end
+    end
+
+    -- 通知游戏管理器销毁房间：清掉 allGames 里的注册，并让 games/server 发 stop 给本服务
+    -- 直接 self:destroy() 会留下 allGames 的脏注册（checkHaveRoom 仍为 true）
+    if self.gameManager then
+        skynet.send(self.gameManager, "lua", "destroyGame", self.roomInfo.gameid, self.roomInfo.roomid)
+    else
+        self:destroy()
+    end
 end
 
 -- 停止房间
