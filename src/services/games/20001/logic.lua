@@ -381,6 +381,21 @@ function M:teamOf(seat)
     return tank and tank.team or clamp(seat - 1, 0, 15)
 end
 
+-- 存活队伍数：按 team 去重统计还活着的队伍数量
+function M:aliveTeamCount()
+    local seen, count = {}, 0
+    for _, tank in ipairs(self.tanks) do
+        if tank.alive then
+            local team = tank.team or (tank.seat - 1)
+            if not seen[team] then
+                seen[team] = true
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
 function M:firstOther(seat)
     for _, tank in ipairs(self.tanks) do
         if tank.seat ~= seat and tank.alive then

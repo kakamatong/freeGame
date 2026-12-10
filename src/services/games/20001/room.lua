@@ -85,6 +85,18 @@ function Room:init(data)
     end
     self.roomInfo.teamFlags = teamFlags
 
+    -- 本局队伍总数（去重）：只剩一支队伍存活时结束本局
+    self.teamCount = 0
+    do
+        local seen = {}
+        for _, team in ipairs(teamFlags) do
+            if not seen[team] then
+                seen[team] = true
+                self.teamCount = self.teamCount + 1
+            end
+        end
+    end
+
     -- 基础玩法参数：速度、子弹、血量、队伍等统一由服务端下发
     self.configPacket = proto.packGameConfig(config.GAME_PARAMS, teamFlags)
 
@@ -170,6 +182,13 @@ function Room:onTick()
         end
 
         self.inputs[self.frame] = nil
+
+        -- 胜负判定：场上只剩一支队伍存活就结束本局（直接关房，不通知客户端）
+        if self.teamCount > 1 and self.logic:aliveTeamCount() <= 1 then
+            log.info("%s 只剩一支队伍存活，结束房间 frame=%d", self:getRoomLogTag(), self.frame)
+            self:roomEnd(config.ROOM_END_FLAG.GAME_END)
+            return
+        end
 
         -- 只保留最近 90 帧输入，避免长时间运行内存增长
         if self.frame % 30 == 0 then
