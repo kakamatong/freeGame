@@ -170,7 +170,7 @@ local function clamp(v, lo, hi)
 end
 
 -- 打包快照 payload，返回 payload 和完整包
-function M.packSnapshot(snapshot)
+function M.packSnapshot(snapshot, stateHash)
     local tanks = snapshot.tanks or {}
     local bullets = snapshot.bullets or {}
     local body = wire.u32(snapshot.frame or 0) .. wire.u8(#tanks)
@@ -198,6 +198,8 @@ function M.packSnapshot(snapshot)
             .. wire.u8(clamp(b.bounces or 0, 0, 255))
             .. wire.u16(clamp(b.lifeMs or 0, 0, 65535))
     end
+    -- 快照自带状态哈希，客户端应用后立即校验
+    body = body .. wire.u16(stateHash or 0)
     local packet = wire.packHeader(wire.CMD.SNAPSHOT, wire.ZERO_SID, snapshot.frame or 0) .. body
     return packet, body
 end

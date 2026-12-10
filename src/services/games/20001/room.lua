@@ -96,7 +96,7 @@ function Room:init(data)
         maxHp = config.GAME_PARAMS.TANK_HP or 1,
         friendlyFire = config.GAME_PARAMS.FRIENDLY_FIRE ~= false,
     })
-    self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot())
+    self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
 
     log.info("%s Room20001:init players=%d udp=%s:%s",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
@@ -155,23 +155,14 @@ function Room:onTick()
             end
         end
 
-        -- 权威快照 2 秒一次；状态哈希 10Hz
-        if self.frame % 60 == 0 then
-            local snapPacket = proto.packSnapshot(snapshot)
+        -- 权威快照 10Hz；状态哈希随快照一起下发
+        if self.frame % 3 == 0 then
+            local snapPacket = proto.packSnapshot(snapshot, self.logic:hash())
             self.latestSnapshotPacket = snapPacket
             for _, gateName in ipairs(FRAME_GATES) do
                 local gate = skynet.localname(gateName)
                 if gate then
                     skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, snapPacket)
-                end
-            end
-        end
-        if self.frame % 3 == 0 then
-            local hashPacket = proto.packStateHash(self.frame, self.logic:hash())
-            for _, gateName in ipairs(FRAME_GATES) do
-                local gate = skynet.localname(gateName)
-                if gate then
-                    skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, hashPacket)
                 end
             end
         end
@@ -377,7 +368,7 @@ function Room:getSnapshotPacket()
     if not self.logic then
         return nil
     end
-    return proto.packSnapshot(self.logic:snapshot())
+    return proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
 end
 
 function CMD.getInitPackets()
