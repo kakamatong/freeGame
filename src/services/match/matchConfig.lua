@@ -73,27 +73,42 @@ matchConfig.games = {
         -- queueid=3,4 使用默认配置
     },
 
-    [20001] = { -- 坦克大战（1v1 固定 2 人）
+    [20001] = { -- 坦克大战（动态 2~4 人）
         queueNum = 4,
         robotEnabled = false, -- 真人匹配，机器人不补位
 
         [1] = {
-            mode = "fixed",
-            maxPlayers = 2,
+            mode = "dynamic",
+            maxPlayers = 4,
             minPlayers = 2,
             rateDiff = 500,
             robotAfterFails = 3,
         },
 
         [2] = {
-            mode = "fixed",
-            maxPlayers = 2,
+            mode = "dynamic",
+            maxPlayers = 4,
             minPlayers = 2,
             rateDiff = 1000,
             robotAfterFails = 5,
         },
 
-        -- queueid=3,4 使用默认配置（默认也是 2 人）
+        -- queueid=3,4 与 1/2 保持一致，避免回落到默认 2 人配置
+        [3] = {
+            mode = "dynamic",
+            maxPlayers = 4,
+            minPlayers = 2,
+            rateDiff = 500,
+            robotAfterFails = 3,
+        },
+
+        [4] = {
+            mode = "dynamic",
+            maxPlayers = 4,
+            minPlayers = 2,
+            rateDiff = 1000,
+            robotAfterFails = 5,
+        },
     },
 }
 
