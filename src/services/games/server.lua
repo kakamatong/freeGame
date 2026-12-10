@@ -100,6 +100,39 @@ end
 @param gameData 游戏数据
 @return roomid 房间ID, addr 服务地址
 ]]
+--[[
+取当前节点的集群配置（clusterConfig 里 game 节点下的 udp / frameWs 等扩展字段）
+@return table|nil 节点配置
+]]
+local function getNodeInfo()
+    local svr = skynet.localname(CONFIG.SVR_NAME.CLUSTER)
+    if not svr then
+        return nil
+    end
+    local ok, info = pcall(skynet.call, svr, "lua", "getNodeInfo", skynet.getenv("clusterName"))
+    if ok and type(info) == "table" then
+        return info
+    end
+    return nil
+end
+
+--[[
+优先取集群配置里的字段，取不到再回落到节点自身的环境变量
+@param key 集群配置字段名
+@param envKey 环境变量名，默认同 key
+@return 值
+]]
+local function nodeValue(key, envKey)
+    local info = getNodeInfo()
+    if info then
+        local v = info[key]
+        if v ~= nil and v ~= "" then
+            return v
+        end
+    end
+    return skynet.getenv(envKey or key)
+end
+
 local function createGameRoom(roomType, gameid, players, gameData)
     local roomid = snowflake.generate()  -- 使用雪花算法生成唯一房间ID
     local name = "games/" .. gameid .. "/room"
@@ -130,13 +163,13 @@ local function createGameRoom(roomType, gameid, players, gameData)
         roomType = roomType,
         shortRoomid = shortRoomid,
         gatewayUrl = gatewayUrl,
-        -- UDP 端点（骨架）：仅在配置了 udpPort 的游戏节点上有意义
-        udpHost = skynet.getenv("udpHost"),
-        udpPort = tonumber(skynet.getenv("udpPort")),
-        udpPublicHost = skynet.getenv("udpPublicHost"),
-        udpPublicPort = tonumber(skynet.getenv("udpPublicPort")),
+        -- UDP 端点：优先 clusterConfig 的 game 节点配置，其次节点环境变量
+        udpHost = nodeValue("udpHost"),
+        udpPort = tonumber(nodeValue("udpPort")),
+        udpPublicHost = nodeValue("udpPublicHost"),
+        udpPublicPort = tonumber(nodeValue("udpPublicPort")),
         -- WebSocket 帧同步端点（浏览器端），与 UDP 共用同一套二进制协议
-        frameWsPublicUrl = skynet.getenv("frameWsPublicUrl"),
+        frameWsPublicUrl = nodeValue("frameWsUrl", "frameWsPublicUrl"),
     }
     
     -- 初始化房间服务

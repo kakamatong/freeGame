@@ -20,6 +20,7 @@ local list2 = {}                         -- 集群节点列表副本
 
 -- 新增全局变量
 local svrNodes = {}                      -- 按服务类型分类的节点信息
+local nodeInfos = {}                     -- 节点完整信息（保留 clientAddr / udp / frameWs 等扩展字段）
 local svrServices = {}                   -- 节点上的服务信息
 local bopen = false                      -- 集群是否已开启
 -- 添加一个全局变量来跟踪每种类型服务的创建数量
@@ -230,6 +231,7 @@ local function dealList(data)
     local list = {}
     svrNodes = {}
     svrServices = {}
+    nodeInfos = {}
     
     for key, value in pairs(data) do
         svrNodes[key] = {}
@@ -242,6 +244,9 @@ local function dealList(data)
             
             -- 保存节点信息
             list[name] = addr
+            -- 保留节点的完整字段（udpHost/udpPort/udpPublicHost/udpPublicPort/frameWsUrl/clientAddr 等），
+            -- 供游戏节点按自己的 clusterName 取对外端点
+            nodeInfos[name] = v
             -- 保存服务信息
             if not hide then
                 table.insert(svrNodes[key], { name = name, addr = addr, cnt = cnt, hide = hide })
@@ -347,6 +352,15 @@ end
 function CMD.checkHaveNode(name)
     -- 遍历所有服务类型的节点
     return list2[name]
+end
+
+--[[
+获取节点完整配置（含 udp / frameWs 等扩展字段）
+@param name 节点名称，如 game1
+@return 节点表或 nil
+]]
+function CMD.getNodeInfo(name)
+    return nodeInfos[name]
 end
 
 --[[
