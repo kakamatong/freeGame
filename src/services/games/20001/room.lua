@@ -155,9 +155,9 @@ function Room:onTick()
             end
         end
 
-        -- 权威快照 10Hz；状态哈希 2 秒一次
-        if self.frame % 3 == 0 then
-            local snapPacket, snapBody = proto.packSnapshot(snapshot)
+        -- 权威快照 2 秒一次；状态哈希 10Hz
+        if self.frame % 60 == 0 then
+            local snapPacket = proto.packSnapshot(snapshot)
             self.latestSnapshotPacket = snapPacket
             for _, gateName in ipairs(FRAME_GATES) do
                 local gate = skynet.localname(gateName)
@@ -165,14 +165,13 @@ function Room:onTick()
                     skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, snapPacket)
                 end
             end
-            if self.frame % 60 == 0 then
-                local hash = self.logic:hash()
-                local hashPacket = proto.packStateHash(self.frame, hash)
-                for _, gateName in ipairs(FRAME_GATES) do
-                    local gate = skynet.localname(gateName)
-                    if gate then
-                        skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, hashPacket)
-                    end
+        end
+        if self.frame % 3 == 0 then
+            local hashPacket = proto.packStateHash(self.frame, self.logic:hash())
+            for _, gateName in ipairs(FRAME_GATES) do
+                local gate = skynet.localname(gateName)
+                if gate then
+                    skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, hashPacket)
                 end
             end
         end
@@ -374,11 +373,18 @@ end
     给帧网关用：HELLO 完成、会话登记之后再取，网关直接单发给该客户端。
     避免“房间广播时该 sid 还没进会话表”的竞态，也不需要周期性重播。
 ]]
+function Room:getSnapshotPacket()
+    if not self.logic then
+        return nil
+    end
+    return proto.packSnapshot(self.logic:snapshot())
+end
+
 function CMD.getInitPackets()
     if not roomInstance then
         return {}
     end
-    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket, roomInstance.latestSnapshotPacket }
+    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket, roomInstance:getSnapshotPacket() }
 end
 
 -- 兼容旧调用：只取第一个初始化包
@@ -391,7 +397,7 @@ function CMD.getLatestSnapshotPacket()
     if not roomInstance then
         return nil
     end
-    return roomInstance.latestSnapshotPacket
+    return roomInstance:getSnapshotPacket()
 end
 
 function CMD.getUdpEndpoint()
