@@ -482,6 +482,26 @@ function CMD.udpTimeout(sid, userid)
 end
 
 -- 客户端请求（wss 进房后的控制消息）
+-- 推送房间内玩家信息（wss 控制通道，带 seat 便于客户端按座位对应）
+-- 与 10002/10003 的 BaseRoom:sendPlayerInfo 保持一致，额外补 seat 字段
+function Room:sendPlayerInfos(userid)
+    local infos = {}
+    for seat = 1, self.roomInfo.playerNum do
+        local pid = self.roomInfo.playerids[seat]
+        if pid and self.players[pid] then
+            local player = self.players[pid]
+            local info = UTILS.deepcopy(player.info) or {}
+            info.userid = pid
+            info.status = player.status
+            info.cp = player.cp or 0
+            info.seat = seat
+            table.insert(infos, info)
+        end
+    end
+    self:sendToOneClient(userid, "playerInfos", { infos = infos })
+    log.info("%s sendPlayerInfos userid=%d count=%d", self:getRoomLogTag(), userid, #infos)
+end
+
 local REQUEST = {}
 
 -- 客户端进游戏区后上报 ready：回帧同步端点（URL 形式）
@@ -491,6 +511,7 @@ function REQUEST:clientReady(userid, args)
     end
     log.info("%s clientReady userid=%d udp=%s ws=%s", roomInstance:getRoomLogTag(), userid,
         tostring(roomInstance.roomInfo.udpUrl), tostring(roomInstance.roomInfo.frameWsUrl))
+    roomInstance:sendPlayerInfos(userid)
     return {
         code = 1,
         udpUrl = roomInstance.roomInfo.udpUrl or "",

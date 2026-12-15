@@ -17,3 +17,25 @@ roomEnd 2 {
         code 0 : integer
     }
 }
+
+# 玩家信息结构（seat 为 1-based 座位号，与 SPAWN / 快照中的 seat 对应）
+.PlayerInfo {
+    userid 0 : integer
+    nickname 1 : string
+    headurl 2 : string
+    sex 3 : integer
+    province 4 : string
+    city 5 : string
+    ip 6 : string
+    status 7 : integer
+    cp 8 : integer
+    ext 9 : string
+    seat 10 : integer
+}
+
+# 玩家信息列表（进游戏区 clientReady 后通过 wss 推送）
+playerInfos 3 {
+    request {
+        infos 0 : *PlayerInfo
+    }
+}
