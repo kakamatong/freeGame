@@ -24,7 +24,7 @@ local config = {
 
     -- 基础玩法参数：统一由服务端下发给客户端，客户端不再写死
     GAME_PARAMS = {
-        MOVE_SPEED = 200,          -- 坦克最大速度（像素/秒）
+        MOVE_SPEED = 160,          -- 坦克最大速度（像素/秒）
         TURN_SPEED_X100 = 300,     -- 转向角速度 ×100（300 = 3.0 弧度/秒）
         BULLET_SPEED = 400,        -- 子弹速度（像素/秒）
         BULLET_COUNT = 5,          -- 每辆坦克同时在场上限
