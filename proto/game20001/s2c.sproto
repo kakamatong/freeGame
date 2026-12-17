@@ -11,7 +11,7 @@ pong 1 {
     }
 }
 
-# 房间结束：code 见 config.ROOM_END_FLAG（1 正常结束，2/3 超时）
+# 房间结束：code 见 config.ROOM_END_FLAG（1 正常结束，2/3 超时，4 等待阶段超时）
 roomEnd 2 {
     request {
         code 0 : integer
@@ -37,5 +37,16 @@ roomEnd 2 {
 playerInfos 3 {
     request {
         infos 0 : *PlayerInfo
+    }
+}
+
+# 等待阶段准备状态：有人 clientReady 后广播给所有已连接客户端
+# readyCount 已就绪座位数；totalCount 总座位数；readySeats 已就绪座位号列表；remainTime 剩余等待秒数
+readyStatus 4 {
+    request {
+        readyCount 0 : integer
+        totalCount 1 : integer
+        readySeats 2 : *integer
+        remainTime 3 : integer
     }
 }

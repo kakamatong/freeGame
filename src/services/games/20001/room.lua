@@ -59,9 +59,12 @@ function Room:init(data)
     table.sort(self.seats)
     self.roomInfo.playerNum = #self.seats
     self.roomInfo.nowPlayerNum = #self.seats
-    self.roomInfo.roomStatus = config.ROOM_STATUS.START
-    self.roomInfo.gameStartTime = os.time()
+    -- 匹配成功后先进入等待阶段，等所有客户端 clientReady 再开始对局
+    self.roomInfo.roomStatus = config.ROOM_STATUS.WAITTING_CONNECT
+    self.roomInfo.gameStartTime = 0
     self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
+    self.roomInfo.waitReadyTime = math.max(1, math.floor(tonumber(data.waitReadyTime) or config.ROOM_WAIT_READY_TIME or 15))
+    self.roomInfo.roomWaitingConnectTime = self.roomInfo.waitReadyTime
 
     -- 帧同步端点由 games/server 从 clusterConfig 透传，统一 URL 形式
     self.roomInfo.udpUrl = data.udpUrl
@@ -131,9 +134,130 @@ function Room:init(data)
     })
     self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
 
-    log.info("%s Room20001:init players=%d udp=%s ws=%s",
+    self:initWaitingState()
+    self:startWaitReadyTimer()
+
+    log.info("%s Room20001:init players=%d udp=%s ws=%s waitReady=%ss",
         self:getRoomLogTag(), self.roomInfo.nowPlayerNum,
-        tostring(self.roomInfo.udpUrl), tostring(self.roomInfo.frameWsUrl))
+        tostring(self.roomInfo.udpUrl), tostring(self.roomInfo.frameWsUrl), self.waitReadyTime)
+end
+
+--[[
+    初始化等待阶段状态：记录已 clientReady 的座位；机器人自动视为 ready
+]]
+function Room:initWaitingState()
+    self.readySeats = {}
+    self.readyCount = 0
+    self.waitReadyTime = self.roomInfo.waitReadyTime or 15
+    self.waitEndTime = os.time() + self.waitReadyTime
+    self.waitToken = (self.waitToken or 0) + 1
+    for _, seat in ipairs(self.seats) do
+        if self:isRobotBySeat(seat) then
+            self.readySeats[seat] = true
+            self.readyCount = self.readyCount + 1
+        end
+    end
+end
+
+--[[
+    构造 readyStatus 推送内容（已就绪座位号升序 + 剩余等待秒数）
+]]
+function Room:getReadyStatusPayload()
+    local readySeats = {}
+    for _, seat in ipairs(self.seats) do
+        if self.readySeats[seat] then
+            readySeats[#readySeats + 1] = seat
+        end
+    end
+    return {
+        readyCount = #readySeats,
+        totalCount = #self.seats,
+        readySeats = readySeats,
+        remainTime = math.max(0, (self.waitEndTime or os.time()) - os.time()),
+    }
+end
+
+--[[
+    向所有已连接客户端广播当前等待准备状态
+]]
+function Room:broadcastReadyStatus()
+    if not self.send_request then
+        return
+    end
+    local payload = self:getReadyStatusPayload()
+    self:sendToAllClient("readyStatus", payload)
+    log.info("%s readyStatus %d/%d seats=%s remain=%ds", self:getRoomLogTag(),
+        payload.readyCount, payload.totalCount, UTILS.tableToString(payload.readySeats), payload.remainTime)
+end
+
+--[[
+    等待所有客户端 clientReady；超时则带 READY_TIMEOUT 原因解散房间
+]]
+function Room:startWaitReadyTimer()
+    if #self.seats == 0 then
+        return
+    end
+    if self.readyCount >= #self.seats then
+        self:startGame()
+        return
+    end
+    local token = self.waitToken
+    skynet.timeout(self.waitReadyTime * 100, function()
+        if self.waitToken ~= token then
+            return
+        end
+        if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT then
+            return
+        end
+        if self.readyCount >= #self.seats then
+            return
+        end
+        log.info("%s 等待客户端准备超时 ready=%d/%d，解散房间", self:getRoomLogTag(), self.readyCount, #self.seats)
+        self:roomEnd(config.ROOM_END_FLAG.READY_TIMEOUT)
+    end)
+end
+
+--[[
+    开始对局：所有客户端就绪后调用，启动 30Hz 帧循环
+]]
+function Room:startGame()
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT then
+        return
+    end
+    self.waitToken = (self.waitToken or 0) + 1
+    self.roomInfo.roomStatus = config.ROOM_STATUS.START
+    self.roomInfo.gameStartTime = os.time()
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
+        local player = userid and self.players[userid]
+        if player then
+            player.status = config.PLAYER_STATUS.PLAYING
+        end
+    end
+    log.info("%s 所有客户端已 ready，开始对局", self:getRoomLogTag())
+    self:startLoop()
+end
+
+--[[
+    客户端 clientReady 处理：标记座位 ready、广播状态、全部就绪则开始
+]]
+function Room:onClientReady(userid)
+    if self.roomInfo.roomStatus == config.ROOM_STATUS.WAITTING_CONNECT then
+        local seat = self:getPlayerSeat(userid)
+        if seat and self.seatSet[seat] and not self.readySeats[seat] then
+            self.readySeats[seat] = true
+            self.readyCount = self.readyCount + 1
+            local player = self.players[userid]
+            if player then
+                player.status = config.PLAYER_STATUS.READY
+            end
+            self:broadcastReadyStatus()
+            if self.readyCount >= #self.seats then
+                self:startGame()
+            end
+        end
+    end
+    self:sendPlayerInfos(userid)
 end
 
 --[[
@@ -367,13 +491,9 @@ function Room:udpTimeout(sid, userid)
         self:getRoomLogTag(), tostring(userid), tostring(sid))
 end
 
--- 兼容 wss 连接路径：连接成功后启动帧循环
+-- 兼容 wss 连接路径：只记录连接 fd，对局开始由所有客户端 clientReady 后触发
 function Room:connectGame(userid, client_fd)
-    local ok = BaseRoom.connectGame(self, userid, client_fd)
-    if ok then
-        self:startLoop()
-    end
-    return ok
+    return BaseRoom.connectGame(self, userid, client_fd)
 end
 
 -- 房间结束
@@ -382,6 +502,7 @@ function Room:roomEnd(code)
     if self.roomInfo.roomStatus == config.ROOM_STATUS.END then
         return
     end
+    self.waitToken = (self.waitToken or 0) + 1
     self.running = false
     self.roomInfo.roomStatus = config.ROOM_STATUS.END
 
@@ -429,7 +550,6 @@ local CMD = {}
 function CMD.start(data)
     roomInstance = Room:new()
     roomInstance:init(data)
-    roomInstance:startLoop()
 end
 
 -- 连接游戏（wss 兼容）
@@ -554,7 +674,7 @@ function REQUEST:clientReady(userid, args)
     end
     log.info("%s clientReady userid=%d udp=%s ws=%s", roomInstance:getRoomLogTag(), userid,
         tostring(roomInstance.roomInfo.udpUrl), tostring(roomInstance.roomInfo.frameWsUrl))
-    roomInstance:sendPlayerInfos(userid)
+    roomInstance:onClientReady(userid)
     return {
         code = 1,
         udpUrl = roomInstance.roomInfo.udpUrl or "",
