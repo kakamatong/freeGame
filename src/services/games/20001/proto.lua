@@ -97,12 +97,13 @@ end
 
 --[[
     SPAWN：出生点下发（每个座位一个格子，1-based 行列）
-    payload = count(1) + count * (row(1) + col(1))
+    ver 2 payload = ver(1)+2 + count(1) + count * (seat(1) + row(1) + col(1))
+    显式带座位号，支持好友房非连续座位（例如只坐 1、3 号位）
 ]]
 function M.packSpawn(spawns)
-    local body = wire.u8(#spawns)
+    local body = wire.u8(2) .. wire.u8(#spawns)
     for _, s in ipairs(spawns) do
-        body = body .. wire.u8(s.row) .. wire.u8(s.col)
+        body = body .. wire.u8(s.seat or 0) .. wire.u8(s.row) .. wire.u8(s.col)
     end
     return wire.packHeader(wire.CMD.SPAWN, wire.ZERO_SID, 0) .. body
 end
@@ -119,7 +120,13 @@ end
 ]]
 function M.packGameConfig(params, teamFlags)
     teamFlags = teamFlags or {}
-    local teamCount = math.min(#teamFlags, 16)
+    -- teamFlags 按真实座位号索引；取最大座位号展开，空座位填 seat-1 兜底
+    local maxSeat = 0
+    for seat in pairs(teamFlags) do
+        local n = tonumber(seat)
+        if n and n > maxSeat then maxSeat = n end
+    end
+    local teamCount = math.min(maxSeat, 16)
     local friendlyFire = params.FRIENDLY_FIRE
     if friendlyFire == nil then
         friendlyFire = true

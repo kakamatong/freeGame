@@ -44,8 +44,21 @@ end
 function Room:init(data)
     BaseRoom.init(self, data)
 
-    self.roomInfo.playerNum = #self.roomInfo.playerids
-    self.roomInfo.nowPlayerNum = #self.roomInfo.playerids
+    -- 活跃座位：好友房可能出现空位（如 4 人房只坐 1、3 号位），不能按连续 1..N 处理
+    self.seats = {}
+    self.seatSet = {}
+    for seat, userid in pairs(self.roomInfo.playerids or {}) do
+        if userid and userid ~= 0 then
+            local s = math.floor(tonumber(seat) or 0)
+            if s > 0 and not self.seatSet[s] then
+                self.seatSet[s] = true
+                self.seats[#self.seats + 1] = s
+            end
+        end
+    end
+    table.sort(self.seats)
+    self.roomInfo.playerNum = #self.seats
+    self.roomInfo.nowPlayerNum = #self.seats
     self.roomInfo.roomStatus = config.ROOM_STATUS.START
     self.roomInfo.gameStartTime = os.time()
     self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
@@ -69,13 +82,18 @@ function Room:init(data)
     self.mapData = Map.createTest()
     self.mapPacket = proto.packMap(self.mapData)
 
-    -- 出生点：每个座位一个格子，随机但由服务端统一下发，保证各端一致
-    self.spawns = Map.pickSpawns(self.roomInfo.playerNum, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
+    -- 出生点：每个真实座位一个格子，随机但由服务端统一下发，保证各端一致
+    local picked = Map.pickSpawns(#self.seats, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
+    self.spawns = {}
+    for i, seat in ipairs(self.seats) do
+        local cell = picked[i]
+        self.spawns[#self.spawns + 1] = { seat = seat, row = cell.row, col = cell.col }
+    end
     self.spawnPacket = proto.packSpawn(self.spawns)
 
-    -- 队伍标记：每个座位一个 team（0~15）；匹配层没给时默认每座位独立成队
+    -- 队伍标记：按真实座位号索引（0~15）；匹配层没给时默认每座位独立成队
     local teamFlags = {}
-    for seat = 1, self.roomInfo.playerNum do
+    for _, seat in ipairs(self.seats) do
         local team = data.teamFlags and tonumber(data.teamFlags[seat])
         if team == nil then
             team = seat - 1
@@ -89,7 +107,8 @@ function Room:init(data)
     self.teamCount = 0
     do
         local seen = {}
-        for _, team in ipairs(teamFlags) do
+        for _, seat in ipairs(self.seats) do
+            local team = teamFlags[seat]
             if not seen[team] then
                 seen[team] = true
                 self.teamCount = self.teamCount + 1
@@ -126,7 +145,7 @@ end
 function Room:getBattleStats()
     local stats = self.logic and self.logic:getAllStats() or {}
     local result = {}
-    for seat = 1, self.roomInfo.playerNum do
+    for _, seat in ipairs(self.seats) do
         local s = stats[seat] or { enemyKills = 0, friendlyHits = 0 }
         result[seat] = {
             seat = seat,
@@ -166,7 +185,7 @@ function Room:onTick()
         local frameInputs = self.inputs[self.frame] or {}
         local entries = {}
 
-        for seat = 1, self.roomInfo.playerNum do
+        for _, seat in ipairs(self.seats) do
             local inp = frameInputs[seat] or self.lastInputs[seat]
             if inp then
                 entries[#entries + 1] = {
@@ -264,7 +283,8 @@ function Room:_initMatchRoomPlayers(data)
         return false
     end
 
-    for seat, userid in pairs(self.roomInfo.playerids) do
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
         local bRobot = isRobot(userid)
         local status = config.PLAYER_STATUS.LOADING
         if bRobot then
@@ -279,7 +299,7 @@ function Room:_initMatchRoomPlayers(data)
     end
 
     self.roomInfo.robotCnt = robotCnt
-    log.info("%s Room20001 players init=%d robots=%d", self:getRoomLogTag(), #self.roomInfo.playerids, robotCnt)
+    log.info("%s Room20001 players init=%d robots=%d seats=%s", self:getRoomLogTag(), #self.seats, robotCnt, UTILS.tableToString(self.seats))
 end
 
 --[[
@@ -314,7 +334,7 @@ function Room:udpInput(sid, userid, seat, payload)
     if not frame then
         return
     end
-    if not seat or seat < 1 or seat > self.roomInfo.playerNum then
+    if not seat or not self.seatSet[seat] then
         return
     end
     -- 只接受当前帧附近窗口内的输入，防止客户端用超大帧号撑爆内存
@@ -377,8 +397,9 @@ function Room:roomEnd(code)
     self:sendToAllClient("roomEnd", { code = code })
 
     -- 玩家状态回大厅（与 privateRoom 的 roomEnd 一致），否则 user 表里一直停在房间里
-    for _, userid in ipairs(self.roomInfo.playerids) do
-        if not self:isRobotByUserid(userid) then
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
+        if userid and not self:isRobotByUserid(userid) then
             self:setUserStatus(userid, self.gConfig.USER_STATUS.ONLINE, 0, 0, "", 0, "")
         end
     end
@@ -508,7 +529,7 @@ end
 -- 与 10002/10003 的 BaseRoom:sendPlayerInfo 保持一致，额外补 seat 字段
 function Room:sendPlayerInfos(userid)
     local infos = {}
-    for seat = 1, self.roomInfo.playerNum do
+    for _, seat in ipairs(self.seats) do
         local pid = self.roomInfo.playerids[seat]
         if pid and self.players[pid] then
             local player = self.players[pid]

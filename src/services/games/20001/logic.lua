@@ -353,10 +353,23 @@ function M.new(opts)
     self.nextBulletId = 1
     self.bullets = {}
     self.tanks = {}
+    -- 实际参与的座位（升序）；好友房可能只坐 1、3 号位，不能假设座位连续
+    self.seats = {}
     -- 每座位对局统计：enemyKills = 击毁非同队坦克数，friendlyHits = 误伤同队坦克次数（含自己）
     self.stats = {}
 
-    for seat, spawn in ipairs(opts.spawns or {}) do
+    local spawnList = opts.spawns or {}
+    local spawnBySeat = {}
+    for i, spawn in ipairs(spawnList) do
+        local seat = tonumber(spawn.seat) or i
+        seat = math.floor(seat)
+        spawnBySeat[seat] = spawn
+        self.seats[#self.seats + 1] = seat
+    end
+    table.sort(self.seats)
+
+    for _, seat in ipairs(self.seats) do
+        local spawn = spawnBySeat[seat]
         local team = tonumber(self.teamFlags[seat]) or (seat - 1)
         team = clamp(math.floor(team), 0, 15)
         self.tanks[seat] = {
@@ -379,7 +392,7 @@ function M.new(opts)
 end
 
 function M:playerCount()
-    return #self.tanks
+    return #self.seats
 end
 
 function M:teamOf(seat)
@@ -390,8 +403,9 @@ end
 -- 存活队伍数：按 team 去重统计还活着的队伍数量
 function M:aliveTeamCount()
     local seen, count = {}, 0
-    for _, tank in ipairs(self.tanks) do
-        if tank.alive then
+    for _, seat in ipairs(self.seats) do
+        local tank = self.tanks[seat]
+        if tank and tank.alive then
             local team = tank.team or (tank.seat - 1)
             if not seen[team] then
                 seen[team] = true
@@ -403,8 +417,9 @@ function M:aliveTeamCount()
 end
 
 function M:firstOther(seat)
-    for _, tank in ipairs(self.tanks) do
-        if tank.seat ~= seat and tank.alive then
+    for _, otherSeat in ipairs(self.seats) do
+        local tank = self.tanks[otherSeat]
+        if tank and tank.seat ~= seat and tank.alive then
             return tank
         end
     end
@@ -549,11 +564,12 @@ end
 
 function M:getAllStats()
     local result = {}
-    for seat, s in pairs(self.stats) do
+    for _, seat in ipairs(self.seats) do
+        local s = self.stats[seat]
         result[seat] = {
             seat = seat,
-            enemyKills = s.enemyKills,
-            friendlyHits = s.friendlyHits,
+            enemyKills = s and s.enemyKills or 0,
+            friendlyHits = s and s.friendlyHits or 0,
         }
     end
     return result
@@ -568,8 +584,9 @@ function M:advanceBullet(bullet, distance, hits)
 
         local wallHit = raycastWalls(self.segments, bullet.x, bullet.y, bullet.dx, bullet.dy, remaining, BULLET_RADIUS)
         local tankDist, hitTank = nil, nil
-        for _, tank in ipairs(self.tanks) do
-            if tank.alive then
+        for _, seat in ipairs(self.seats) do
+            local tank = self.tanks[seat]
+            if tank and tank.alive then
                 local skip = false
                 if not self.friendlyFire then
                     skip = tank.seat == bullet.ownerSeat or tank.team == bullet.ownerTeam
@@ -630,12 +647,13 @@ function M:step(entries)
         inputBySeat[e.seat] = e
     end
 
-    for _, tank in ipairs(self.tanks) do
+    for _, seat in ipairs(self.seats) do
+        local tank = self.tanks[seat]
         tank.fireCooldown = math.max(0, tank.fireCooldown - dtMs)
     end
 
     -- 先移动，顺序固定按座位
-    for seat = 1, #self.tanks do
+    for _, seat in ipairs(self.seats) do
         local tank = self.tanks[seat]
         local input = inputBySeat[seat]
         if tank and tank.alive and input then
@@ -655,7 +673,7 @@ function M:step(entries)
     end
 
     -- 再处理开火
-    for seat = 1, #self.tanks do
+    for _, seat in ipairs(self.seats) do
         local tank = self.tanks[seat]
         local input = inputBySeat[seat]
         if tank and tank.alive and input and input.buttons % 2 == 1 and tank.fireCooldown <= 0 then
@@ -705,7 +723,8 @@ end
 
 function M:snapshot()
     local tanks = {}
-    for _, t in ipairs(self.tanks) do
+    for _, seat in ipairs(self.seats) do
+        local t = self.tanks[seat]
         tanks[#tanks + 1] = {
             seat = t.seat,
             x = t.x, y = t.y,
@@ -737,7 +756,8 @@ end
 
 function M:hashText()
     local parts = { "v1", tostring(self.frame) }
-    for _, t in ipairs(self.tanks) do
+    for _, seat in ipairs(self.seats) do
+        local t = self.tanks[seat]
         parts[#parts + 1] = string.format("%d,%d,%d,%d,%d,%d,%d;",
             t.seat, q(t.x, 100), q(t.y, 100), q(t.heading, 1000),
             t.hp, t.alive and 1 or 0, t.team)
