@@ -118,6 +118,28 @@ function Room:init(data)
 end
 
 --[[
+    获取本局对局统计（供结算使用）
+    返回按座位索引：{ seat, userid, team, enemyKills, friendlyHits }
+    enemyKills：击毁其他 team 坦克数量
+    friendlyHits：误伤自己 team 坦克次数（包含自己）
+]]
+function Room:getBattleStats()
+    local stats = self.logic and self.logic:getAllStats() or {}
+    local result = {}
+    for seat = 1, self.roomInfo.playerNum do
+        local s = stats[seat] or { enemyKills = 0, friendlyHits = 0 }
+        result[seat] = {
+            seat = seat,
+            userid = self.roomInfo.playerids[seat],
+            team = self.logic and self.logic:teamOf(seat) or (seat - 1),
+            enemyKills = s.enemyKills,
+            friendlyHits = s.friendlyHits,
+        }
+    end
+    return result
+end
+
+--[[
     启动 30Hz 帧循环
     说明：skynet.timeout 的参数单位是 1/100 秒，3 约等于 30Hz。
 ]]

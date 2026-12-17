@@ -353,6 +353,8 @@ function M.new(opts)
     self.nextBulletId = 1
     self.bullets = {}
     self.tanks = {}
+    -- 每座位对局统计：enemyKills = 击毁非同队坦克数，friendlyHits = 误伤同队坦克次数（含自己）
+    self.stats = {}
 
     for seat, spawn in ipairs(opts.spawns or {}) do
         local team = tonumber(self.teamFlags[seat]) or (seat - 1)
@@ -367,6 +369,10 @@ function M.new(opts)
             alive = true,
             team = team,
             fireCooldown = 0,
+        }
+        self.stats[seat] = {
+            enemyKills = 0,
+            friendlyHits = 0,
         }
     end
     return self
@@ -514,13 +520,43 @@ end
 
 function M:applyDamage(seat, damage)
     local tank = self.tanks[seat]
-    if not tank or not tank.alive then return end
+    if not tank or not tank.alive then return false, false end
     tank.hp = math.max(0, tank.hp - damage)
+    local died = false
     if tank.hp <= 0 then
         tank.hp = 0
         tank.alive = false
         tank.moving = false
+        died = true
     end
+    return true, died
+end
+
+--[[
+    对局统计：按座位返回一份拷贝，避免外部直接修改内部状态
+    enemyKills：击毁其他 team 坦克数量
+    friendlyHits：误伤自己 team 坦克次数（包含自己）
+]]
+function M:getSeatStats(seat)
+    local s = self.stats[seat]
+    if not s then return nil end
+    return {
+        seat = seat,
+        enemyKills = s.enemyKills,
+        friendlyHits = s.friendlyHits,
+    }
+end
+
+function M:getAllStats()
+    local result = {}
+    for seat, s in pairs(self.stats) do
+        result[seat] = {
+            seat = seat,
+            enemyKills = s.enemyKills,
+            friendlyHits = s.friendlyHits,
+        }
+    end
+    return result
 end
 
 function M:advanceBullet(bullet, distance, hits)
@@ -647,7 +683,21 @@ function M:step(entries)
         end
     end
     for _, hit in ipairs(hits) do
-        self:applyDamage(hit.targetSeat, 1)
+        local applied, died = self:applyDamage(hit.targetSeat, 1)
+        if applied then
+            local stats = self.stats[hit.ownerSeat]
+            if stats then
+                local ownerTeam = self:teamOf(hit.ownerSeat)
+                local targetTeam = self:teamOf(hit.targetSeat)
+                if ownerTeam == targetTeam then
+                    -- 同队（含自己）命中计误伤
+                    stats.friendlyHits = stats.friendlyHits + 1
+                elseif died then
+                    -- 非同队且本次伤害击毁目标才计击毁
+                    stats.enemyKills = stats.enemyKills + 1
+                end
+            end
+        end
     end
 
     return self:snapshot()
