@@ -75,3 +75,11 @@ battleResult 5 {
         teams 2 : *TeamResult
     }
 }
+
+# 等待阶段结束、游戏开始：通过 wss 推送，客户端收到后再连接帧同步（UDP / 帧 WebSocket）
+gameStart 6 {
+    request {
+        startFrame 0 : integer
+        startTime 1 : integer
+    }
+}

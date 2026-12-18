@@ -235,6 +235,11 @@ function Room:startGame()
         end
     end
     log.info("%s 所有客户端已 ready，开始对局", self:getRoomLogTag())
+    -- 通过 wss 通知所有客户端开局，客户端收到后才连接 UDP / 帧 WebSocket
+    self:sendToAllClient("gameStart", {
+        startFrame = self.frame,
+        startTime = self.roomInfo.gameStartTime,
+    })
     self:startLoop()
 end
 
@@ -494,6 +499,10 @@ end
     @return boolean, number
 ]]
 function Room:udpHello(userid, token)
+    -- 等待阶段未开局：拒绝所有帧同步连接（UDP / 帧 WebSocket）
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.START then
+        return false, 0, 0
+    end
     for _, id in pairs(self.roomInfo.playerids) do
         if id == userid then
             -- TODO: 校验 udpToken（短时效 HMAC，绑定 userid + roomid）
