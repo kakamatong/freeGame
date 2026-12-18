@@ -80,7 +80,6 @@ function Room:init(data)
     self.inputs = {}       -- frame -> { [seat] = { buttons, aim, flags } }
     self.lastInputs = {}   -- seat -> 最近一次输入
     self.running = false
-    self.gameStartPacket = nil
 
     -- 地图：当前用硬编码测试图验证绘制链路，之后替换为关卡表 / Map.generate(seed)
     self.mapData = Map.createTest()
@@ -236,14 +235,6 @@ function Room:startGame()
         end
     end
     log.info("%s 所有客户端已 ready，开始对局", self:getRoomLogTag())
-    -- 先广播开局通知，再启动帧循环，保证客户端收到 GAME_START 后出的第一帧就是第 1 帧
-    self.gameStartPacket = proto.packGameStart(self.frame)
-    for _, gateName in ipairs(FRAME_GATES) do
-        local gate = skynet.localname(gateName)
-        if gate then
-            skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, self.gameStartPacket)
-        end
-    end
     self:startLoop()
 end
 
@@ -392,16 +383,6 @@ function Room:onTick()
         end
 
         local snapshot = self.logic:step(entries)
-
-        -- UDP 可能丢包：开局后前 15 帧重复下发 GAME_START，确保客户端能收到开局通知
-        if self.gameStartPacket and self.frame <= 15 then
-            for _, gateName in ipairs(FRAME_GATES) do
-                local gate = skynet.localname(gateName)
-                if gate then
-                    skynet.send(gate, "lua", "broadcast", self.roomInfo.roomid, self.gameStartPacket)
-                end
-            end
-        end
 
         -- 同一帧广播给所有在线的帧网关（UDP / WebSocket 各一份）
         local packet = proto.packFrame(self.frame, entries)
@@ -667,13 +648,7 @@ function CMD.getInitPackets()
     if not roomInstance then
         return {}
     end
-    local list = { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket }
-    -- 已开局后才连进来的客户端，补发 GAME_START；等待阶段的客户端等广播
-    if roomInstance.roomInfo.roomStatus == config.ROOM_STATUS.START and roomInstance.gameStartPacket then
-        list[#list + 1] = roomInstance.gameStartPacket
-    end
-    list[#list + 1] = roomInstance:getSnapshotPacket()
-    return list
+    return { roomInstance.mapPacket, roomInstance.spawnPacket, roomInstance.configPacket, roomInstance:getSnapshotPacket() }
 end
 
 -- 兼容旧调用：只取第一个初始化包
