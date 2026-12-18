@@ -217,4 +217,13 @@ function M.packStateHash(frame, hash)
         .. wire.u16(hash or 0)
 end
 
+--[[
+    GAME_START：等待阶段结束、正式开局
+    payload = startFrame(u32)，客户端收到后才开始输入采样与本地逻辑
+]]
+function M.packGameStart(startFrame)
+    return wire.packHeader(wire.CMD.GAME_START, wire.ZERO_SID, startFrame or 0)
+        .. wire.u32(startFrame or 0)
+end
+
 return M
