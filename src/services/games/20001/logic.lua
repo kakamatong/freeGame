@@ -386,6 +386,7 @@ function M.new(opts)
         self.stats[seat] = {
             enemyKills = 0,
             friendlyHits = 0,
+            rank = 0, -- 名次：被击毁时按当时存活数确定，存活到终局统一为 1
         }
     end
     return self
@@ -533,6 +534,18 @@ function M:trySpawn(tank, lifeMs)
     return false
 end
 
+-- 当前存活坦克数
+function M:aliveCount()
+    local count = 0
+    for _, seat in ipairs(self.seats) do
+        local tank = self.tanks[seat]
+        if tank and tank.alive then
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function M:applyDamage(seat, damage)
     local tank = self.tanks[seat]
     if not tank or not tank.alive then return false, false end
@@ -543,8 +556,30 @@ function M:applyDamage(seat, damage)
         tank.alive = false
         tank.moving = false
         died = true
+        -- 名次 = 击毁后剩余存活数 + 1；例如 6 人局第一个被击毁为第 6 名
+        local stats = self.stats[seat]
+        if stats then
+            stats.rank = self:aliveCount() + 1
+        end
     end
     return true, died
+end
+
+--[[
+    终局定格名次：仍存活的座位并列第 1（标准竞赛排名，下一名为存活数 + 1 之后的既有淘汰名次）
+    返回是否有座位被补全名次
+]]
+function M:finalizeRanks()
+    local changed = false
+    for _, seat in ipairs(self.seats) do
+        local tank = self.tanks[seat]
+        local stats = self.stats[seat]
+        if tank and tank.alive and stats and stats.rank == 0 then
+            stats.rank = 1
+            changed = true
+        end
+    end
+    return changed
 end
 
 --[[
@@ -559,6 +594,7 @@ function M:getSeatStats(seat)
         seat = seat,
         enemyKills = s.enemyKills,
         friendlyHits = s.friendlyHits,
+        rank = s.rank or 0,
     }
 end
 
@@ -570,6 +606,7 @@ function M:getAllStats()
             seat = seat,
             enemyKills = s and s.enemyKills or 0,
             friendlyHits = s and s.friendlyHits or 0,
+            rank = s and s.rank or 0,
         }
     end
     return result

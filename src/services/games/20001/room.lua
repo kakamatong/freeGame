@@ -277,6 +277,7 @@ function Room:getBattleStats()
             team = self.logic and self.logic:teamOf(seat) or (seat - 1),
             enemyKills = s.enemyKills,
             friendlyHits = s.friendlyHits,
+            rank = s.rank or 0,
         }
     end
     return result
@@ -350,6 +351,7 @@ function Room:onTick()
 
         -- 胜负判定：场上只剩一支队伍存活就结束本局（直接关房，不通知客户端）
         if self.teamCount > 1 and self.logic:aliveTeamCount() <= 1 then
+            self.logic:finalizeRanks()
             log.info("%s 只剩一支队伍存活，结束房间 frame=%d", self:getRoomLogTag(), self.frame)
             self:roomEnd(config.ROOM_END_FLAG.GAME_END)
             return
@@ -501,6 +503,10 @@ function Room:roomEnd(code)
     -- 幂等：结算和超时可能同时触发
     if self.roomInfo.roomStatus == config.ROOM_STATUS.END then
         return
+    end
+    -- 终局补全存活座位名次（并列第 1），供结算读取
+    if self.logic then
+        self.logic:finalizeRanks()
     end
     self.waitToken = (self.waitToken or 0) + 1
     self.running = false
