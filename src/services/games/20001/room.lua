@@ -284,6 +284,64 @@ function Room:getBattleStats()
 end
 
 --[[
+    构造对局结算数据：按队伍分组，包含每座位战绩/积分/名次，以及时长与胜利队伍
+]]
+function Room:buildBattleResult()
+    local stats = self:getBattleStats()
+    local teamMap = {}
+    local teams = {}
+    for _, seat in ipairs(self.seats) do
+        local s = stats[seat]
+        if s then
+            local team = s.team
+            local group = teamMap[team]
+            if not group then
+                group = { team = team, seats = {} }
+                teamMap[team] = group
+                teams[#teams + 1] = group
+            end
+            group.seats[#group.seats + 1] = {
+                seat = s.seat,
+                userid = s.userid or 0,
+                enemyKills = s.enemyKills or 0,
+                friendlyHits = s.friendlyHits or 0,
+                score = config.SETTLEMENT_SCORE_PER_SEAT or 1,
+                rank = s.rank or 0,
+            }
+        end
+    end
+    table.sort(teams, function(a, b) return a.team < b.team end)
+    local winTeam = self.logic and self.logic:getWinTeam()
+    if winTeam == nil then
+        winTeam = -1
+    end
+    local startTime = self.roomInfo.gameStartTime or 0
+    local endTime = os.time()
+    local gameTime = startTime > 0 and math.max(0, endTime - startTime) or 0
+    return {
+        gameTime = gameTime,
+        winTeam = winTeam,
+        teams = teams,
+    }
+end
+
+--[[
+    向所有客户端推送对局结算（wss battleResult）
+]]
+function Room:sendBattleResult()
+    if not self.logic or not self.send_request then
+        return nil
+    end
+    self.logic:finalizeRanks()
+    local result = self:buildBattleResult()
+    self.battleResult = result
+    self:sendToAllClient("battleResult", result)
+    log.info("%s battleResult winTeam=%s gameTime=%ds teams=%d", self:getRoomLogTag(),
+        tostring(result.winTeam), result.gameTime, #result.teams)
+    return result
+end
+
+--[[
     启动 30Hz 帧循环
     说明：skynet.timeout 的参数单位是 1/100 秒，3 约等于 30Hz。
 ]]
@@ -352,6 +410,7 @@ function Room:onTick()
         -- 胜负判定：场上只剩一支队伍存活就结束本局（直接关房，不通知客户端）
         if self.teamCount > 1 and self.logic:aliveTeamCount() <= 1 then
             self.logic:finalizeRanks()
+            self:sendBattleResult()
             log.info("%s 只剩一支队伍存活，结束房间 frame=%d", self:getRoomLogTag(), self.frame)
             self:roomEnd(config.ROOM_END_FLAG.GAME_END)
             return

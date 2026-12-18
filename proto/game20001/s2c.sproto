@@ -50,3 +50,28 @@ readyStatus 4 {
         remainTime 3 : integer
     }
 }
+
+# 对局结算：每座位战绩与名次（按队伍分组）
+.SeatResult {
+    seat 0 : integer
+    userid 1 : integer
+    enemyKills 2 : integer
+    friendlyHits 3 : integer
+    score 4 : integer
+    rank 5 : integer
+}
+
+.TeamResult {
+    team 0 : integer
+    seats 1 : *SeatResult
+}
+
+# 对局结算：只剩最后一队时通过 wss 推送给所有客户端
+# gameTime 对局时长（秒）；winTeam 胜利队伍 flag（0~15，无胜利队为 -1）；teams 按队伍分组
+battleResult 5 {
+    request {
+        gameTime 0 : integer
+        winTeam 1 : integer
+        teams 2 : *TeamResult
+    }
+}

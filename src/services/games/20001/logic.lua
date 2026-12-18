@@ -534,6 +534,32 @@ function M:trySpawn(tank, lifeMs)
     return false
 end
 
+-- 当前存活队伍 flag 列表（升序去重）
+function M:aliveTeams()
+    local seen, teams = {}, {}
+    for _, seat in ipairs(self.seats) do
+        local tank = self.tanks[seat]
+        if tank and tank.alive then
+            local team = tank.team or (tank.seat - 1)
+            if not seen[team] then
+                seen[team] = true
+                teams[#teams + 1] = team
+            end
+        end
+    end
+    table.sort(teams)
+    return teams
+end
+
+-- 胜利队伍 flag：只剩一支存活队伍时返回该 team，否则返回 nil
+function M:getWinTeam()
+    local teams = self:aliveTeams()
+    if #teams == 1 then
+        return teams[1]
+    end
+    return nil
+end
+
 -- 当前存活坦克数
 function M:aliveCount()
     local count = 0

@@ -17,6 +17,7 @@ local config = {
     LOGIC_FPS = 30,         -- 逻辑帧率
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
     ROOM_WAIT_READY_TIME = 15, -- 对局开始前等待所有客户端 clientReady 的最长时间(秒)
+    SETTLEMENT_SCORE_PER_SEAT = 1, -- 结算时每个座位默认获得的积分（暂定 1）
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
     MAP_ROWS = 6,           -- 地图行数
     -- 权威快照下发间隔（帧）：30Hz 逻辑帧下 30 = 1 秒、60 = 2 秒；3 = 10Hz
