@@ -47,7 +47,7 @@ local config = {
         ["3v3"] = { playerCnt = 6, teamCount = 2, teamSize = 3 },
         ["2v2v2"] = { playerCnt = 6, teamCount = 3, teamSize = 2 },
     },
-    PRIVATE_PLAY_NUMS = { [3] = true, [5] = true },
+    PRIVATE_PLAY_NUMS = { [3] = true, [5] = true, [7] = true, [999] = true },
     PRIVATE_1V1_PLAYER_COUNTS = { [2] = true, [3] = true, [4] = true, [6] = true },
     -- 队伍枚举：0 绿队 / 1 蓝队 / 2 黄队 / 3 红队 / 4 灰队 / 5 紫队
     TEAM = {
