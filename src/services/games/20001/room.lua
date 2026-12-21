@@ -68,6 +68,20 @@ function Room:_initPrivateRoom(data)
         mode = config.PRIVATE_TEAM_MODES[teamMode]
     end
 
+    -- 1v1 模式允许 2/3/4/6 人自由混战，每人一队（队号 0~N-1）
+    local playerCnt = mode.playerCnt
+    local teamCount = mode.teamCount
+    local teamSize = mode.teamSize
+    if mode.dynamicPlayerCnt then
+        local pc = math.floor(tonumber(rule.playerCnt) or 2)
+        if not config.PRIVATE_1V1_PLAYER_COUNTS[pc] then
+            pc = 2
+        end
+        playerCnt = pc
+        teamCount = pc
+        teamSize = 1
+    end
+
     local playNum = math.floor(tonumber(rule.playNum) or 3)
     if not config.PRIVATE_PLAY_NUMS[playNum] then
         playNum = 3
@@ -83,6 +97,7 @@ function Room:_initPrivateRoom(data)
 
     self.privateRuleNormalized = {
         teamMode = teamMode,
+        playerCnt = playerCnt,
         playNum = playNum,
         bulletCount = bulletCount,
         friendlyFire = friendlyFire and 1 or 0,
@@ -91,11 +106,11 @@ function Room:_initPrivateRoom(data)
     self.roomInfo.teamMode = teamMode
     self.roomInfo.providedMode = mode
     self.roomInfo.playNum = playNum
-    self.roomInfo.playerNum = mode.playerCnt
+    self.roomInfo.playerNum = playerCnt
     self.roomInfo.nowPlayerNum = #self.seats
     self.roomInfo.playedCnt = 0
     self.roomInfo.record = {}
-    self.roomInfo.mode = { maxCnt = playNum, playerCnt = mode.playerCnt }
+    self.roomInfo.mode = { maxCnt = playNum, playerCnt = playerCnt }
     self.roomInfo.roomStatus = config.ROOM_STATUS.WAITTING_CONNECT
     self.roomInfo.gameStartTime = 0
     self.roomInfo.roomWaitingConnectTime = config.PRIVATE_ROOM_WAIT_TIMEOUT or 7200
@@ -103,8 +118,8 @@ function Room:_initPrivateRoom(data)
     self.roomInfo.udpUrl = data.udpUrl
     self.roomInfo.frameWsUrl = data.frameWsUrl
 
-    self.teamCount = mode.teamCount
-    self.teamCapacity = mode.teamSize
+    self.teamCount = teamCount
+    self.teamCapacity = teamSize
     self.teamFlags = {}
     self.roomInfo.teamFlags = self.teamFlags
     self.totalStats = {}

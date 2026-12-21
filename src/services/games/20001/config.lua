@@ -42,12 +42,22 @@ local config = {
 
     -- 私人房队伍模式：playerCnt 为满员人数，teamCount 为队伍数，teamSize 为每队人数上限
     PRIVATE_TEAM_MODES = {
-        ["1v1"] = { playerCnt = 2, teamCount = 2, teamSize = 1 },
+        ["1v1"] = { playerCnt = 2, teamCount = 2, teamSize = 1, dynamicPlayerCnt = true },
         ["2v2"] = { playerCnt = 4, teamCount = 2, teamSize = 2 },
         ["3v3"] = { playerCnt = 6, teamCount = 2, teamSize = 3 },
         ["2v2v2"] = { playerCnt = 6, teamCount = 3, teamSize = 2 },
     },
     PRIVATE_PLAY_NUMS = { [3] = true, [5] = true },
+    PRIVATE_1V1_PLAYER_COUNTS = { [2] = true, [3] = true, [4] = true, [6] = true },
+    -- 队伍枚举：0 绿队 / 1 蓝队 / 2 黄队 / 3 红队 / 4 灰队 / 5 紫队
+    TEAM = {
+        GREEN = 0,
+        BLUE = 1,
+        YELLOW = 2,
+        RED = 3,
+        GRAY = 4,
+        PURPLE = 5,
+    },
 }
 
 -- 房间状态
