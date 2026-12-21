@@ -36,6 +36,7 @@ local function fetchRankList(rankKey, gameid, weekOffset)
             userid = uid,
             score = list[i + 1],
             nickname = (userData and userData.nickname) or "",
+            headurl = (userData and userData.headurl) or "",
         }
         index = index + 1
     end
