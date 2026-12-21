@@ -21,6 +21,7 @@ local config = require "games.20001.config"
 local Logic = require "games.20001.logic"
 local proto = require "games.20001.proto"
 local Map = require "games.20001.map"
+local Scoring = require "games.20001.scoring"
 
 -- 帧同步网关列表：微信走 UDP，浏览器走 WebSocket，房间帧需要同时广播到两侧
 local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
@@ -214,6 +215,7 @@ end
 -- 初始化房间
 function Room:init(data)
     PrivateRoom.init(self, data)
+    self.scoringMatch = Scoring.new(config.SCORING and config.SCORING.MATCH or {})
 
     -- 活跃座位：好友房可能出现空位（如 4 人房只坐 1、3 号位），不能按连续 1..N 处理
     self:_refreshSeats()
@@ -585,6 +587,8 @@ function Room:buildBattleResult(winTeam)
                 enemyKills = s.enemyKills or 0,
                 friendlyHits = s.friendlyHits or 0,
                 score = config.SETTLEMENT_SCORE_PER_SEAT or 1,
+                totalScore = 0,
+                scoreDelta = 0,
                 rank = s.rank or 0,
             }
         end
@@ -615,10 +619,56 @@ function Room:sendBattleResult(winTeam)
     end
     self.logic:finalizeRanks()
     local result = self:buildBattleResult(winTeam)
+    self:_applyMatchScoring(result)
     self.battleResult = result
     self:sendToAllClient("battleResult", result)
     log.info("%s battleResult winTeam=%s gameTime=%ds teams=%d", self:getRoomLogTag(),
         tostring(result.winTeam), result.gameTime, #result.teams)
+    return result
+end
+
+--[[
+    匹配模式结算计分：读取当前 COMBAT_POWER，按胜负/名次/击杀算分并写回
+    私人房不走这套，直接忽略
+]]
+function Room:_applyMatchScoring(result)
+    if not self:isMatchRoom() or not result or self._matchScoringDone then
+        return result
+    end
+    local playerScores = {}
+    for _, seat in ipairs(self.seats) do
+        local uid = self.roomInfo.playerids[seat]
+        local player = uid and self.players[uid]
+        local cp = player and tonumber(player.cp) or 0
+        if cp < 0 then cp = 0 end
+        playerScores[seat] = cp
+    end
+    local scoreResults = self.scoringMatch:calculateMatchScore(playerScores, result)
+    for _, group in ipairs(result.teams or {}) do
+        for _, s in ipairs(group.seats or {}) do
+            local r = scoreResults[s.seat]
+            if r then
+                s.score = r.delta
+                s.scoreDelta = r.delta
+                s.totalScore = r.newScore
+                local uid = s.userid
+                local player = uid and self.players[uid]
+                if player then
+                    player.cp = r.newScore
+                end
+                if uid and uid > 0 and not self:isRobotByUserid(uid) and r.delta ~= 0 then
+                    local ok, err = pcall(skynet.call, self.svrDB, "lua", "db", "addUserRiches", uid,
+                        CONFIG.RICH_TYPE.COMBAT_POWER, r.delta)
+                    if not ok then
+                        log.error("%s 匹配计分写库失败 userid=%d err=%s", self:getRoomLogTag(), uid, tostring(err))
+                    end
+                end
+                log.info("%s 匹配计分 seat=%d old=%d delta=%d new=%d base=%d kill=%d rank=%s",
+                    self:getRoomLogTag(), s.seat, r.oldScore, r.delta, r.newScore, r.baseDelta, r.killBonus, tostring(r.rank))
+            end
+        end
+    end
+    self._matchScoringDone = true
     return result
 end
 

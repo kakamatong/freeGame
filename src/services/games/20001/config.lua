@@ -22,6 +22,19 @@ local config = {
     PRIVATE_ROOM_ROUND_TIME = 600,         -- 私人房单局保护时限(秒)
     PRIVATE_BULLET_MIN = 1,                -- 私人房可配置子弹数量下限
     PRIVATE_BULLET_MAX = 10,               -- 私人房可配置子弹数量上限
+    -- 匹配模式积分规则（初始 0、最低 0；低于保护线输了不扣分；高分赢少输多）
+    SCORING = {
+        MATCH = {
+            initial_score = 0,
+            min_score = 0,
+            protect_score = 500,
+            max_score = 2000,
+            win_max = 24,
+            win_min = 2,
+            lose_max = 24,
+            kill_bonus = 1,
+        },
+    },
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
     MAP_ROWS = 6,           -- 地图行数
     -- 权威快照下发间隔（帧）：30Hz 逻辑帧下 30 = 1 秒、60 = 2 秒；3 = 10Hz

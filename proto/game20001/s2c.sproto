@@ -60,6 +60,8 @@ readyStatus 4 {
     friendlyHits 3 : integer
     score 4 : integer
     rank 5 : integer
+    totalScore 6 : integer
+    scoreDelta 7 : integer
 }
 
 .TeamResult {
