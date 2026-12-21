@@ -492,6 +492,9 @@ function Room:onClientReady(userid)
         elseif status == config.ROOM_STATUS.START then
             player.status = config.PLAYER_STATUS.PLAYING
         end
+        -- 进房时先广播的是 LOADING；clientReady 后要把 ONLINE/PLAYING 状态同步给其他玩家
+        self:broadcastPlayerStatus(userid, player.status)
+        self:broadcastReadyStatus()
         self:sendRoomInfo(userid)
         self:sendPlayerInfos(userid)
         self:sendPrivateInfo(userid)
