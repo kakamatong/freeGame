@@ -14,7 +14,9 @@
 
 local skynet = require "skynet"
 local log = require "log"
+local cjson = require "cjson"
 local BaseRoom = require "games.baseRoom"
+local PrivateRoom = require "games.privateRoom"
 local config = require "games.20001.config"
 local Logic = require "games.20001.logic"
 local proto = require "games.20001.proto"
@@ -27,24 +29,21 @@ local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
 local SNAPSHOT_EVERY_FRAMES = math.max(1, math.floor(tonumber(config.SNAPSHOT_EVERY_FRAMES) or 3))
 
 local Room = {}
-setmetatable(Room, { __index = BaseRoom })
+setmetatable(Room, { __index = PrivateRoom })
 Room.__index = Room
 
 local roomInstance = nil
 
 -- 构造函数
 function Room:new()
-    local obj = BaseRoom:new()
+    local obj = PrivateRoom:new()
     setmetatable(obj, self)
     obj.config = config
     return obj
 end
 
--- 初始化房间
-function Room:init(data)
-    BaseRoom.init(self, data)
-
-    -- 活跃座位：好友房可能出现空位（如 4 人房只坐 1、3 号位），不能按连续 1..N 处理
+-- 重新构建活跃座位列表（好友房可能有空座位）
+function Room:_refreshSeats()
     self.seats = {}
     self.seatSet = {}
     for seat, userid in pairs(self.roomInfo.playerids or {}) do
@@ -57,21 +56,153 @@ function Room:init(data)
         end
     end
     table.sort(self.seats)
-    self.roomInfo.playerNum = #self.seats
+end
+
+-- 初始化私人房规则与队伍信息
+function Room:_initPrivateRoom(data)
+    local rule = self.roomInfo.privateRule or {}
+    local teamMode = rule.teamMode
+    local mode = config.PRIVATE_TEAM_MODES[teamMode]
+    if not mode then
+        teamMode = "1v1"
+        mode = config.PRIVATE_TEAM_MODES[teamMode]
+    end
+
+    local playNum = math.floor(tonumber(rule.playNum) or 3)
+    if not config.PRIVATE_PLAY_NUMS[playNum] then
+        playNum = 3
+    end
+    local bulletCount = math.floor(tonumber(rule.bulletCount) or config.GAME_PARAMS.BULLET_COUNT or 5)
+    bulletCount = math.max(config.PRIVATE_BULLET_MIN or 1,
+        math.min(config.PRIVATE_BULLET_MAX or 10, bulletCount))
+    local friendlyFire = true
+    local ff = rule.friendlyFire
+    if ff == false or ff == 0 or ff == "0" then
+        friendlyFire = false
+    end
+
+    self.privateRuleNormalized = {
+        teamMode = teamMode,
+        playNum = playNum,
+        bulletCount = bulletCount,
+        friendlyFire = friendlyFire and 1 or 0,
+    }
+    self.roomInfo.privateRule = self.privateRuleNormalized
+    self.roomInfo.teamMode = teamMode
+    self.roomInfo.providedMode = mode
+    self.roomInfo.playNum = playNum
+    self.roomInfo.playerNum = mode.playerCnt
     self.roomInfo.nowPlayerNum = #self.seats
-    -- 匹配成功后先进入等待阶段，等所有客户端 clientReady 再开始对局
+    self.roomInfo.playedCnt = 0
+    self.roomInfo.record = {}
+    self.roomInfo.mode = { maxCnt = playNum, playerCnt = mode.playerCnt }
     self.roomInfo.roomStatus = config.ROOM_STATUS.WAITTING_CONNECT
     self.roomInfo.gameStartTime = 0
-    self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
-    self.roomInfo.waitReadyTime = math.max(1, math.floor(tonumber(data.waitReadyTime) or config.ROOM_WAIT_READY_TIME or 15))
-    self.roomInfo.roomWaitingConnectTime = self.roomInfo.waitReadyTime
-
-    -- 帧同步端点由 games/server 从 clusterConfig 透传，统一 URL 形式
+    self.roomInfo.roomWaitingConnectTime = config.PRIVATE_ROOM_WAIT_TIMEOUT or 7200
+    self.roomInfo.roomGameTime = config.PRIVATE_ROOM_ROUND_TIME or config.ROOM_GAME_TIME
     self.roomInfo.udpUrl = data.udpUrl
     self.roomInfo.frameWsUrl = data.frameWsUrl
 
-    -- 初始化匹配房玩家：BaseRoom.init 只记 playerids，players 表要在这里建
-    self:_initMatchRoomPlayers(data)
+    self.teamCount = mode.teamCount
+    self.teamCapacity = mode.teamSize
+    self.teamFlags = {}
+    self.roomInfo.teamFlags = self.teamFlags
+    self.totalStats = {}
+    self.readySeats = {}
+    self.readyCount = 0
+    self.idleSince = os.time()
+
+    for _, seat in ipairs(self.seats) do
+        self.teamFlags[seat] = self:_pickAutoTeam()
+        self:_ensureTotalStats(seat)
+    end
+
+    self.mapSeed = data.mapSeed
+    self:_prepareRoundState(self.mapSeed)
+    self:startPrivateTimeoutTimer()
+    log.info("%s Room20001 private init mode=%s players=%d/%d playNum=%d bullet=%d friendlyFire=%s shortRoomid=%s",
+        self:getRoomLogTag(), teamMode, self.roomInfo.nowPlayerNum, self.roomInfo.playerNum,
+        playNum, bulletCount, tostring(friendlyFire), tostring(self.roomInfo.shortRoomid))
+end
+
+-- 自动分配队伍：选人数最少且未满的队伍
+function Room:_pickAutoTeam()
+    local counts = {}
+    for _, team in pairs(self.teamFlags or {}) do
+        counts[team] = (counts[team] or 0) + 1
+    end
+    local bestTeam, bestCount
+    for team = 0, (self.teamCount or 1) - 1 do
+        local cnt = counts[team] or 0
+        if cnt < (self.teamCapacity or 99) then
+            if not bestTeam or cnt < bestCount then
+                bestTeam = team
+                bestCount = cnt
+            end
+        end
+    end
+    return bestTeam or 0
+end
+
+-- 初始化座位总分统计
+function Room:_ensureTotalStats(seat)
+    if not self.totalStats then
+        self.totalStats = {}
+    end
+    if not self.totalStats[seat] then
+        self.totalStats[seat] = {
+            win = 0,
+            lose = 0,
+            draw = 0,
+            enemyKills = 0,
+            friendlyHits = 0,
+            score = 0,
+        }
+    end
+    return self.totalStats[seat]
+end
+
+-- 构建一局的对局状态：出生点 + 玩法参数 + 权威 Logic
+function Room:_prepareRoundState(seed)
+    -- 出生点：每个真实座位一个格子，随机但由服务端统一下发，保证各端一致
+    local picked = Map.pickSpawns(#self.seats, config.MAP_COLS, config.MAP_ROWS, seed)
+    self.spawns = {}
+    for i, seat in ipairs(self.seats) do
+        local cell = picked[i]
+        self.spawns[#self.spawns + 1] = { seat = seat, row = cell.row, col = cell.col }
+    end
+    self.spawnPacket = proto.packSpawn(self.spawns)
+
+    local params = {}
+    for k, v in pairs(config.GAME_PARAMS) do
+        params[k] = v
+    end
+    if self:isPrivateRoom() and self.privateRuleNormalized then
+        params.BULLET_COUNT = self.privateRuleNormalized.bulletCount
+        params.FRIENDLY_FIRE = self.privateRuleNormalized.friendlyFire ~= 0
+    end
+    self.roundParams = params
+    self.configPacket = proto.packGameConfig(params, self.teamFlags)
+
+    self.logic = Logic.new({
+        roomid = self.roomInfo.roomid,
+        map = self.mapData,
+        spawns = self.spawns,
+        params = params,
+        teamFlags = self.teamFlags,
+        maxHp = params.TANK_HP or 1,
+        friendlyFire = params.FRIENDLY_FIRE ~= false,
+    })
+    self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
+end
+
+-- 初始化房间
+function Room:init(data)
+    PrivateRoom.init(self, data)
+
+    -- 活跃座位：好友房可能出现空位（如 4 人房只坐 1、3 号位），不能按连续 1..N 处理
+    self:_refreshSeats()
+    self.roomInfo.nowPlayerNum = #self.seats
 
     -- 加载 sproto 协议：客户端进游戏区后要用 clientReady 取帧同步端点
     self:loadSproto()
@@ -85,14 +216,22 @@ function Room:init(data)
     self.mapData = Map.createTest()
     self.mapPacket = proto.packMap(self.mapData)
 
-    -- 出生点：每个真实座位一个格子，随机但由服务端统一下发，保证各端一致
-    local picked = Map.pickSpawns(#self.seats, config.MAP_COLS, config.MAP_ROWS, data.mapSeed)
-    self.spawns = {}
-    for i, seat in ipairs(self.seats) do
-        local cell = picked[i]
-        self.spawns[#self.spawns + 1] = { seat = seat, row = cell.row, col = cell.col }
+    if self:isPrivateRoom() then
+        self:_initPrivateRoom(data)
+        return
     end
-    self.spawnPacket = proto.packSpawn(self.spawns)
+
+    self.roomInfo.playerNum = #self.seats
+    -- 匹配成功后先进入等待阶段，等所有客户端 clientReady 再开始对局
+    self.roomInfo.roomStatus = config.ROOM_STATUS.WAITTING_CONNECT
+    self.roomInfo.gameStartTime = 0
+    self.roomInfo.roomGameTime = config.ROOM_GAME_TIME
+    self.roomInfo.waitReadyTime = math.max(1, math.floor(tonumber(data.waitReadyTime) or config.ROOM_WAIT_READY_TIME or 15))
+    self.roomInfo.roomWaitingConnectTime = self.roomInfo.waitReadyTime
+
+    -- 帧同步端点由 games/server 从 clusterConfig 透传，统一 URL 形式
+    self.roomInfo.udpUrl = data.udpUrl
+    self.roomInfo.frameWsUrl = data.frameWsUrl
 
     -- 队伍标记：按真实座位号索引（0~15）；匹配层没给时默认每座位独立成队
     local teamFlags = {}
@@ -104,6 +243,7 @@ function Room:init(data)
         team = math.max(0, math.min(config.MAX_TEAMS - 1, math.floor(team)))
         teamFlags[seat] = team
     end
+    self.teamFlags = teamFlags
     self.roomInfo.teamFlags = teamFlags
 
     -- 本局队伍总数（去重）：只剩一支队伍存活时结束本局
@@ -119,21 +259,7 @@ function Room:init(data)
         end
     end
 
-    -- 基础玩法参数：速度、子弹、血量、队伍等统一由服务端下发
-    self.configPacket = proto.packGameConfig(config.GAME_PARAMS, teamFlags)
-
-    -- 服务端权威战斗世界
-    self.logic = Logic.new({
-        roomid = data.roomid,
-        map = self.mapData,
-        spawns = self.spawns,
-        params = config.GAME_PARAMS,
-        teamFlags = teamFlags,
-        maxHp = config.GAME_PARAMS.TANK_HP or 1,
-        friendlyFire = config.GAME_PARAMS.FRIENDLY_FIRE ~= false,
-    })
-    self.latestSnapshotPacket = proto.packSnapshot(self.logic:snapshot(), self.logic:hash())
-
+    self:_prepareRoundState(data.mapSeed)
     self:initWaitingState()
     self:startWaitReadyTimer()
 
@@ -163,6 +289,22 @@ end
     构造 readyStatus 推送内容（已就绪座位号升序 + 剩余等待秒数）
 ]]
 function Room:getReadyStatusPayload()
+    if self:isPrivateRoom() then
+        local readySeats = {}
+        for _, seat in ipairs(self.seats) do
+            local userid = self.roomInfo.playerids[seat]
+            local player = userid and self.players[userid]
+            if player and player.status == config.PLAYER_STATUS.READY then
+                readySeats[#readySeats + 1] = seat
+            end
+        end
+        return {
+            readyCount = #readySeats,
+            totalCount = #self.seats,
+            readySeats = readySeats,
+            remainTime = 0,
+        }
+    end
     local readySeats = {}
     for _, seat in ipairs(self.seats) do
         if self.readySeats[seat] then
@@ -188,6 +330,35 @@ function Room:broadcastReadyStatus()
     self:sendToAllClient("readyStatus", payload)
     log.info("%s readyStatus %d/%d seats=%s remain=%ds", self:getRoomLogTag(),
         payload.readyCount, payload.totalCount, UTILS.tableToString(payload.readySeats), payload.remainTime)
+end
+
+--[[
+    私人房空闲超时检查：等待/局间长时间无人准备或房主断网后最终解散
+]]
+function Room:startPrivateTimeoutTimer()
+    self.privateTimerToken = (self.privateTimerToken or 0) + 1
+    local token = self.privateTimerToken
+    local function check()
+        if self.privateTimerToken ~= token then
+            return
+        end
+        if self.roomInfo.roomStatus == config.ROOM_STATUS.END then
+            return
+        end
+        if self:isPrivateRoom() then
+            local status = self.roomInfo.roomStatus
+            if status == config.ROOM_STATUS.WAITTING_CONNECT or status == config.ROOM_STATUS.HALFTIME then
+                local idle = os.time() - (self.idleSince or self.roomInfo.createRoomTime or os.time())
+                if idle >= (self.roomInfo.roomWaitingConnectTime or 7200) then
+                    log.info("%s 私人房等待超时 idle=%ds，解散房间", self:getRoomLogTag(), idle)
+                    self:roomEnd(config.ROOM_END_FLAG.OUT_TIME_WAITING)
+                    return
+                end
+            end
+        end
+        skynet.timeout(1000, check)
+    end
+    skynet.timeout(1000, check)
 end
 
 --[[
@@ -221,6 +392,9 @@ end
     开始对局：所有客户端就绪后调用，启动 30Hz 帧循环
 ]]
 function Room:startGame()
+    if self:isPrivateRoom() then
+        return self:startPrivateRound()
+    end
     if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT then
         return
     end
@@ -244,9 +418,74 @@ function Room:startGame()
 end
 
 --[[
+    私人房开始下一局：累加局数、重置帧状态、广播 gameStart
+]]
+function Room:startPrivateRound()
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT and
+        self.roomInfo.roomStatus ~= config.ROOM_STATUS.HALFTIME then
+        return false
+    end
+    self.roomInfo.roomStatus = config.ROOM_STATUS.START
+    self.roomInfo.playedCnt = (self.roomInfo.playedCnt or 0) + 1
+    self.roomInfo.gameStartTime = os.time()
+    self.idleSince = os.time()
+    self.readySeats = {}
+    self.readyCount = 0
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
+        local player = userid and self.players[userid]
+        if player then
+            player.status = config.PLAYER_STATUS.PLAYING
+        end
+    end
+
+    local seed = (self.mapSeed or os.time()) + (self.roomInfo.playedCnt - 1) * 7919
+    self:_prepareRoundState(seed)
+    self.frame = 0
+    self.inputs = {}
+    self.lastInputs = {}
+    log.info("%s 私人房第%d/%d局开始", self:getRoomLogTag(),
+        self.roomInfo.playedCnt, self.roomInfo.mode and self.roomInfo.mode.maxCnt or 0)
+    self:sendToAllClient("gameStart", {
+        startFrame = 0,
+        startTime = self.roomInfo.gameStartTime,
+        roundNum = self.roomInfo.playedCnt,
+    })
+    self:sendAllPrivateInfo()
+    self:startLoop()
+    return true
+end
+
+--[[
     客户端 clientReady 处理：标记座位 ready、广播状态、全部就绪则开始
 ]]
 function Room:onClientReady(userid)
+    if self:isPrivateRoom() then
+        local seat = self:getPlayerSeat(userid)
+        local player = self.players[userid]
+        if not seat or not player then
+            return
+        end
+        local status = self.roomInfo.roomStatus
+        if status == config.ROOM_STATUS.WAITTING_CONNECT or status == config.ROOM_STATUS.HALFTIME then
+            player.status = config.PLAYER_STATUS.ONLINE
+        elseif status == config.ROOM_STATUS.START then
+            player.status = config.PLAYER_STATUS.PLAYING
+        end
+        self:sendRoomInfo(userid)
+        self:sendPlayerInfos(userid)
+        self:sendPrivateInfo(userid)
+        self:sendToOneClient(userid, "teamInfo", self:getTeamInfoPayload())
+        self:sendToOneClient(userid, "readyStatus", self:getReadyStatusPayload())
+        if status == config.ROOM_STATUS.START then
+            self:sendToOneClient(userid, "gameStart", {
+                startFrame = self.frame,
+                startTime = self.roomInfo.gameStartTime or 0,
+                roundNum = self.roomInfo.playedCnt or 0,
+            })
+        end
+        return
+    end
     if self.roomInfo.roomStatus == config.ROOM_STATUS.WAITTING_CONNECT then
         local seat = self:getPlayerSeat(userid)
         if seat and self.seatSet[seat] and not self.readySeats[seat] then
@@ -291,7 +530,7 @@ end
 --[[
     构造对局结算数据：按队伍分组，包含每座位战绩/积分/名次，以及时长与胜利队伍
 ]]
-function Room:buildBattleResult()
+function Room:buildBattleResult(winTeam)
     local stats = self:getBattleStats()
     local teamMap = {}
     local teams = {}
@@ -316,7 +555,9 @@ function Room:buildBattleResult()
         end
     end
     table.sort(teams, function(a, b) return a.team < b.team end)
-    local winTeam = self.logic and self.logic:getWinTeam()
+    if winTeam == nil and self.logic then
+        winTeam = self.logic:getWinTeam()
+    end
     if winTeam == nil then
         winTeam = -1
     end
@@ -333,17 +574,124 @@ end
 --[[
     向所有客户端推送对局结算（wss battleResult）
 ]]
-function Room:sendBattleResult()
+function Room:sendBattleResult(winTeam)
     if not self.logic or not self.send_request then
         return nil
     end
     self.logic:finalizeRanks()
-    local result = self:buildBattleResult()
+    local result = self:buildBattleResult(winTeam)
     self.battleResult = result
     self:sendToAllClient("battleResult", result)
     log.info("%s battleResult winTeam=%s gameTime=%ds teams=%d", self:getRoomLogTag(),
         tostring(result.winTeam), result.gameTime, #result.teams)
     return result
+end
+
+--[[
+    累加单局战绩到私人房总战绩：小局胜负/平 + 总击毁 + 总误伤
+]]
+function Room:_accumulateTotalStats(result)
+    if not result then
+        return
+    end
+    local winTeam = result.winTeam
+    for _, group in ipairs(result.teams or {}) do
+        for _, s in ipairs(group.seats or {}) do
+            local total = self:_ensureTotalStats(s.seat)
+            total.enemyKills = total.enemyKills + (s.enemyKills or 0)
+            total.friendlyHits = total.friendlyHits + (s.friendlyHits or 0)
+            total.score = total.score + (s.score or 0)
+            if winTeam == -1 then
+                total.draw = total.draw + 1
+            elseif group.team == winTeam then
+                total.win = total.win + 1
+            else
+                total.lose = total.lose + 1
+            end
+        end
+    end
+end
+
+--[[
+    结束当前单局：结算本局、切 HALFTIME 或最终销毁房间
+]]
+function Room:finishRound(winTeam, code)
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.START then
+        return
+    end
+    self.running = false
+    self.lastInputs = {}
+
+    local result = self:sendBattleResult(winTeam)
+    self:_accumulateTotalStats(result)
+
+    -- 关闭本房帧网关会话，下一局客户端重新 HELLO 拿新地图/快照
+    for _, gateName in ipairs(FRAME_GATES) do
+        local gate = skynet.localname(gateName)
+        if gate then
+            skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
+        end
+    end
+
+    local maxCnt = self.roomInfo.mode and self.roomInfo.mode.maxCnt or 1
+    if self.roomInfo.playedCnt < maxCnt then
+        self.roomInfo.roomStatus = config.ROOM_STATUS.HALFTIME
+        self.idleSince = os.time()
+        self.readySeats = {}
+        self.readyCount = 0
+        for _, seat in ipairs(self.seats) do
+            local userid = self.roomInfo.playerids[seat]
+            local player = userid and self.players[userid]
+            if player then
+                player.status = config.PLAYER_STATUS.ONLINE
+                self:broadcastPlayerStatus(userid, player.status)
+            end
+        end
+        self:sendAllPrivateInfo()
+        self:broadcastReadyStatus()
+        log.info("%s 第%d/%d局结束，进入局间等待", self:getRoomLogTag(),
+            self.roomInfo.playedCnt, maxCnt)
+    else
+        log.info("%s 第%d/%d局结束，房间结算", self:getRoomLogTag(), self.roomInfo.playedCnt, maxCnt)
+        self:roomEnd(code or config.ROOM_END_FLAG.GAME_END)
+    end
+end
+
+--[[
+    私人房总结算：下发总小局输赢次数、总击毁数、总误伤
+]]
+function Room:sendTotalResult()
+    local totalResultInfo = {}
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
+        if userid then
+            local total = self:_ensureTotalStats(seat)
+            totalResultInfo[#totalResultInfo + 1] = {
+                seat = seat,
+                userid = userid,
+                win = total.win or 0,
+                lose = total.lose or 0,
+                draw = total.draw or 0,
+                enemyKills = total.enemyKills or 0,
+                friendlyHits = total.friendlyHits or 0,
+                score = total.score or 0,
+            }
+        end
+    end
+    local data = {
+        startTime = self.roomInfo.createRoomTime or 0,
+        endTime = os.time(),
+        shortRoomid = self.roomInfo.shortRoomid or 0,
+        roomid = self.roomInfo.roomid,
+        owner = self.roomInfo.owner or 0,
+        rule = (self.roomInfo.gameData and self.roomInfo.gameData.rule) or "{}",
+        playCnt = self.roomInfo.playedCnt or 0,
+        maxCnt = self.roomInfo.mode and self.roomInfo.mode.maxCnt or 0,
+        totalResultInfo = totalResultInfo,
+    }
+    self:sendToAllClient("totalResult", data)
+    log.info("%s totalResult playCnt=%d maxCnt=%d", self:getRoomLogTag(),
+        data.playCnt, data.maxCnt)
 end
 
 --[[
@@ -414,10 +762,15 @@ function Room:onTick()
 
         -- 胜负判定：场上只剩一支队伍存活就结束本局（直接关房，不通知客户端）
         if self.teamCount > 1 and self.logic:aliveTeamCount() <= 1 then
-            self.logic:finalizeRanks()
-            self:sendBattleResult()
-            log.info("%s 只剩一支队伍存活，结束房间 frame=%d", self:getRoomLogTag(), self.frame)
-            self:roomEnd(config.ROOM_END_FLAG.GAME_END)
+            if self:isPrivateRoom() then
+                log.info("%s 只剩一支队伍存活，结束本局 frame=%d", self:getRoomLogTag(), self.frame)
+                self:finishRound(nil, config.ROOM_END_FLAG.GAME_END)
+            else
+                self.logic:finalizeRanks()
+                self:sendBattleResult()
+                log.info("%s 只剩一支队伍存活，结束房间 frame=%d", self:getRoomLogTag(), self.frame)
+                self:roomEnd(config.ROOM_END_FLAG.GAME_END)
+            end
             return
         end
 
@@ -458,7 +811,7 @@ end
     @param data table 房间数据（含 gameData.rate / gameData.robots）
     说明：BaseRoom.connectGame 依赖 self.players[userid]，不建表会导致 wss 握手直接失败
 ]]
-function Room:_initMatchRoomPlayers(data)
+function Room:_initPrivateRoomPlayers(data)
     local gameData = data.gameData or {}
     local robotCnt = 0
 
@@ -473,23 +826,34 @@ function Room:_initMatchRoomPlayers(data)
         return false
     end
 
-    for _, seat in ipairs(self.seats) do
-        local userid = self.roomInfo.playerids[seat]
-        local bRobot = isRobot(userid)
-        local status = config.PLAYER_STATUS.LOADING
-        if bRobot then
-            status = config.PLAYER_STATUS.READY
-            robotCnt = robotCnt + 1
-        else
-            self:setUserStatus(userid, self.gConfig.USER_STATUS.GAMEING, self.roomInfo.gameid,
-                self.roomInfo.roomid, self.roomInfo.addr, self.roomInfo.shortRoomid, self.roomInfo.gatewayUrl)
+    for seat, userid in pairs(self.roomInfo.playerids or {}) do
+        local s = math.floor(tonumber(seat) or 0)
+        if userid and userid ~= 0 and s > 0 then
+            local bRobot = isRobot(userid)
+            local status = config.PLAYER_STATUS.LOADING
+            if bRobot then
+                status = config.PLAYER_STATUS.READY
+                robotCnt = robotCnt + 1
+            else
+                self:setUserStatus(userid, self.gConfig.USER_STATUS.GAMEING, self.roomInfo.gameid,
+                    self.roomInfo.roomid, self.roomInfo.addr, self.roomInfo.shortRoomid, self.roomInfo.gatewayUrl)
+            end
+            local cp = 0
+            if gameData.rate and not self:isPrivateRoom() then
+                cp = gameData.rate[s] or 0
+            elseif self.svrDB then
+                local ok, rices = pcall(skynet.call, self.svrDB, "lua", "db", "getUserRichesByType", userid,
+                    CONFIG.RICH_TYPE.COMBAT_POWER)
+                if ok and rices then
+                    cp = rices.richNums or 0
+                end
+            end
+            self:checkUserInfo(userid, s, status, bRobot, cp)
         end
-        local cp = gameData.rate and gameData.rate[seat] or 0
-        self:checkUserInfo(userid, seat, status, bRobot, cp)
     end
 
     self.roomInfo.robotCnt = robotCnt
-    log.info("%s Room20001 players init=%d robots=%d seats=%s", self:getRoomLogTag(), #self.seats, robotCnt, UTILS.tableToString(self.seats))
+    log.info("%s Room20001 players init=%d robots=%d", self:getRoomLogTag(), #(self.seats or {}), robotCnt)
 end
 
 --[[
@@ -572,6 +936,22 @@ function Room:roomEnd(code)
     if self.roomInfo.roomStatus == config.ROOM_STATUS.END then
         return
     end
+    if self:isPrivateRoom() then
+        self.privateTimerToken = (self.privateTimerToken or 0) + 1
+        self.running = false
+        if self.logic then
+            self.logic:finalizeRanks()
+        end
+        for _, gateName in ipairs(FRAME_GATES) do
+            local gate = skynet.localname(gateName)
+            if gate then
+                skynet.send(gate, "lua", "closeRoom", self.roomInfo.roomid)
+            end
+        end
+        -- 复用 PrivateRoom 的结算/清短房间号/通知销毁流程
+        PrivateRoom.roomEnd(self, code)
+        return
+    end
     -- 终局补全存活座位名次（并列第 1），供结算读取
     if self.logic then
         self.logic:finalizeRanks()
@@ -611,7 +991,335 @@ end
 -- 停止房间
 function Room:stop()
     self.running = false
+    self.privateTimerToken = (self.privateTimerToken or 0) + 1
+    if self:isPrivateRoom() then
+        return PrivateRoom.stop(self)
+    end
     self:destroy()
+end
+
+-- ==================== 私人房流程 ====================
+
+-- 房间超时：匹配房沿用 BaseRoom；私人房单局超时按平局结束本局
+function Room:checkRoomTimeout()
+    if not self:isPrivateRoom() then
+        return BaseRoom.checkRoomTimeout(self)
+    end
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.START then
+        return
+    end
+    local timeout = self.roomInfo.roomGameTime or config.PRIVATE_ROOM_ROUND_TIME or 600
+    if os.time() - (self.roomInfo.gameStartTime or os.time()) >= timeout then
+        log.info("%s 单局超时，按平局结束本局", self:getRoomLogTag())
+        self:finishRound(-1, config.ROOM_END_FLAG.OUT_TIME_PLAYING)
+    end
+end
+
+-- wss 断开：私人房只标离线，不结算不解散；房主断网也走这里，等重连或超时解散
+function Room:socketClose(fd)
+    local userid = self:getUseridByFd(fd)
+    if not userid or not self.players[userid] then
+        return
+    end
+    if not self:isPrivateRoom() then
+        return BaseRoom.socketClose(self, fd)
+    end
+    local player = self.players[userid]
+    player.clientFd = nil
+    if self.roomInfo.roomStatus == config.ROOM_STATUS.WAITTING_CONNECT then
+        player.status = config.PLAYER_STATUS.LOADING
+    else
+        player.status = config.PLAYER_STATUS.OFFLINE
+    end
+    self:broadcastPlayerStatus(userid, player.status)
+    self:broadcastReadyStatus()
+end
+
+-- 取座位当前队伍
+function Room:teamOfSeat(seat)
+    if self.teamFlags and self.teamFlags[seat] ~= nil then
+        return self.teamFlags[seat]
+    end
+    if self.logic then
+        return self.logic:teamOf(seat)
+    end
+    return math.max(0, seat - 1)
+end
+
+-- 队伍信息推送内容（供 teamInfo 协议使用）
+function Room:getTeamInfoPayload()
+    local seats = {}
+    for _, seat in ipairs(self.seats) do
+        local userid = self.roomInfo.playerids[seat]
+        if userid then
+            seats[#seats + 1] = {
+                seat = seat,
+                userid = userid,
+                team = self:teamOfSeat(seat),
+            }
+        end
+    end
+    return { teamCount = self.teamCount or 0, seats = seats }
+end
+
+-- 广播队伍调整信息，客户端收到后刷新队伍界面
+function Room:broadcastTeamInfo()
+    if self:isPrivateRoom() then
+        self:sendToAllClient("teamInfo", self:getTeamInfoPayload())
+    end
+end
+
+-- 房间信息推送内容
+function Room:buildRoomInfoPayload()
+    local playerids = {}
+    for seat = 1, (self.roomInfo.playerNum or 0) do
+        local pid = self.roomInfo.playerids[seat]
+        if pid then
+            playerids[#playerids + 1] = pid
+        end
+    end
+    local gameData = self.roomInfo.gameData or {}
+    return {
+        gameid = self.roomInfo.gameid,
+        roomid = self.roomInfo.roomid,
+        playerids = playerids,
+        gameData = cjson.encode(gameData),
+        shortRoomid = self.roomInfo.shortRoomid or 0,
+        owner = self.roomInfo.owner or 0,
+        playerNum = self.roomInfo.playerNum or 0,
+        nowPlayerNum = self.roomInfo.nowPlayerNum or #self.seats,
+        roomStatus = self.roomInfo.roomStatus or 0,
+        playNum = self.roomInfo.playNum or 0,
+        playedCnt = self.roomInfo.playedCnt or 0,
+        rule = gameData.rule or "{}",
+    }
+end
+
+function Room:sendRoomInfo(userid)
+    self:sendToOneClient(userid, "roomInfo", self:buildRoomInfoPayload())
+end
+
+-- 玩家信息推送内容（带 seat/team）
+function Room:buildPlayerInfosPayload()
+    local infos = {}
+    for _, seat in ipairs(self.seats) do
+        local pid = self.roomInfo.playerids[seat]
+        if pid and self.players[pid] then
+            local player = self.players[pid]
+            local info = UTILS.deepcopy(player.info) or {}
+            info.userid = pid
+            info.status = player.status
+            info.cp = player.cp or 0
+            info.seat = seat
+            info.team = self:teamOfSeat(seat)
+            infos[#infos + 1] = info
+        end
+    end
+    return infos
+end
+
+-- 广播完整房间状态（进人/离开/准备变化等）
+function Room:broadcastPrivateState()
+    self:sendToAllClient("roomInfo", self:buildRoomInfoPayload())
+    self:sendToAllClient("playerInfos", { infos = self:buildPlayerInfosPayload() })
+    self:sendToAllClient("teamInfo", self:getTeamInfoPayload())
+    self:sendAllPrivateInfo()
+    self:broadcastReadyStatus()
+end
+
+-- 玩家加入私人房
+function Room:joinPrivateRoom(userid)
+    if not self:isPrivateRoom() then
+        return false, "非私人房间"
+    end
+    if self.roomInfo.roomStatus == config.ROOM_STATUS.START or
+        self.roomInfo.roomStatus == config.ROOM_STATUS.END or
+        self.roomInfo.roomStatus == config.ROOM_STATUS.HALFTIME then
+        return false, "游戏已开始"
+    end
+    for _, pid in pairs(self.roomInfo.playerids or {}) do
+        if pid == userid then
+            return true
+        end
+    end
+    if self.roomInfo.nowPlayerNum >= self.roomInfo.playerNum then
+        return false, "人已满"
+    end
+    local seat = self:dispatchSeat()
+    if not seat then
+        return false, "分配座位错误"
+    end
+    self.roomInfo.playerids[seat] = userid
+    self:_refreshSeats()
+    self.roomInfo.nowPlayerNum = #self.seats
+    self.teamFlags[seat] = self:_pickAutoTeam()
+    self.roomInfo.teamFlags = self.teamFlags
+    self:_ensureTotalStats(seat)
+    self:setUserStatus(userid, self.gConfig.USER_STATUS.GAMEING, self.roomInfo.gameid,
+        self.roomInfo.roomid, self.roomInfo.addr, self.roomInfo.shortRoomid, self.roomInfo.gatewayUrl)
+    local cp = 0
+    if self.svrDB then
+        local ok, rices = pcall(skynet.call, self.svrDB, "lua", "db", "getUserRichesByType", userid,
+            CONFIG.RICH_TYPE.COMBAT_POWER)
+        if ok and rices then
+            cp = rices.richNums or 0
+        end
+    end
+    self:checkUserInfo(userid, seat, self.config.PLAYER_STATUS.LOADING, false, cp)
+    self.idleSince = os.time()
+    self:onPlayerJoin(userid)
+    return true
+end
+
+-- 玩家进入通知：全量广播房间/队伍信息
+function Room:onPlayerJoin(userid)
+    self:broadcastPrivateState()
+end
+
+-- 玩家离开处理（非房主）
+function Room:playerLeave(userid)
+    local player = self.players[userid]
+    if not player then
+        return
+    end
+    local seat = player.seat
+    self.roomInfo.playerids[seat] = nil
+    self.players[userid] = nil
+    if self.teamFlags then
+        self.teamFlags[seat] = nil
+    end
+    if self.totalStats then
+        self.totalStats[seat] = nil
+    end
+    self:_refreshSeats()
+    self.roomInfo.nowPlayerNum = #self.seats
+    self:setUserStatus(userid, self.gConfig.USER_STATUS.ONLINE, 0, 0, "", 0, "")
+    self:sendToAllClient("playerLeave", { userid = userid, seat = seat })
+    self:broadcastPrivateState()
+end
+
+-- 离开房间：房主离开直接解散；普通玩家仅等待/局间可离开
+function Room:leaveRoom(userid)
+    if not self:isPrivateRoom() then
+        return { code = 0, msg = "非私人房间" }
+    end
+    if self:isOwner(userid) then
+        self:roomEnd(config.ROOM_END_FLAG.OWNER_DISBAND)
+        return { code = 1, msg = "房间已解散" }
+    end
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT and
+        self.roomInfo.roomStatus ~= config.ROOM_STATUS.HALFTIME then
+        return { code = 0, msg = "游戏已开始，无法离开" }
+    end
+    self:playerLeave(userid)
+    return { code = 1, msg = "离开成功" }
+end
+
+-- 玩家准备/取消准备（仅私人房）
+function Room:gameReady(userid, ready)
+    if not self:isPrivateRoom() then
+        return { code = 0, msg = "非私人房间" }
+    end
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT and
+        self.roomInfo.roomStatus ~= config.ROOM_STATUS.HALFTIME then
+        return { code = 0, msg = "当前阶段不能准备" }
+    end
+    local player = self.players[userid]
+    if not player then
+        return { code = 0, msg = "玩家不存在" }
+    end
+    if ready == 1 then
+        player.status = config.PLAYER_STATUS.READY
+    elseif ready == 0 then
+        player.status = config.PLAYER_STATUS.ONLINE
+    else
+        return { code = 0, msg = "准备参数错误" }
+    end
+    self.idleSince = os.time()
+    self:broadcastPlayerStatus(userid, player.status)
+    self:broadcastReadyStatus()
+    return { code = 1, msg = ready == 1 and "准备成功" or "取消准备成功" }
+end
+
+-- 房主开局：满员且全员准备后才允许
+function Room:ownerStartGame(userid)
+    if not self:isPrivateRoom() then
+        return { code = 0, msg = "非私人房间" }
+    end
+    if not self:isOwner(userid) then
+        return { code = 0, msg = "只有房主可以开始游戏" }
+    end
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT and
+        self.roomInfo.roomStatus ~= config.ROOM_STATUS.HALFTIME then
+        return { code = 0, msg = "当前阶段不能开始游戏" }
+    end
+    if self.roomInfo.nowPlayerNum < self.roomInfo.playerNum then
+        return { code = 0, msg = "人数不足" }
+    end
+    for _, seat in ipairs(self.seats) do
+        local uid = self.roomInfo.playerids[seat]
+        local p = uid and self.players[uid]
+        if not p or p.status ~= config.PLAYER_STATUS.READY then
+            return { code = 0, msg = "有玩家尚未准备" }
+        end
+    end
+    self:startPrivateRound()
+    return { code = 1, msg = "游戏开始" }
+end
+
+-- 玩家换队：只允许玩家自换，并广播 teamInfo 通知客户端刷新队伍界面
+function Room:changeTeam(userid, team)
+    if not self:isPrivateRoom() then
+        return { code = 0, msg = "非私人房间" }
+    end
+    if self.roomInfo.roomStatus ~= config.ROOM_STATUS.WAITTING_CONNECT and
+        self.roomInfo.roomStatus ~= config.ROOM_STATUS.HALFTIME then
+        return { code = 0, msg = "游戏进行中不能换队" }
+    end
+    local target = math.floor(tonumber(team) or -1)
+    if target < 0 or target >= (self.teamCount or 0) then
+        return { code = 0, msg = "队伍不存在" }
+    end
+    local seat = self:getPlayerSeat(userid)
+    if not seat then
+        return { code = 0, msg = "玩家不在房间中" }
+    end
+    if self.teamFlags[seat] == target then
+        return { code = 1, msg = "已在目标队伍" }
+    end
+    local cnt = 0
+    for s, t in pairs(self.teamFlags) do
+        if s ~= seat and t == target then
+            cnt = cnt + 1
+        end
+    end
+    if cnt >= (self.teamCapacity or 0) then
+        return { code = 0, msg = "队伍已满" }
+    end
+    self.teamFlags[seat] = target
+    self.roomInfo.teamFlags = self.teamFlags
+    local player = self.players[userid]
+    if player then
+        player.status = config.PLAYER_STATUS.ONLINE
+        self:broadcastPlayerStatus(userid, player.status)
+    end
+    self.idleSince = os.time()
+    self:broadcastTeamInfo()
+    self:sendToAllClient("playerInfos", { infos = self:buildPlayerInfosPayload() })
+    self:broadcastReadyStatus()
+    return { code = 1, msg = "换队成功" }
+end
+
+-- 房主解散房间（专用解散协议）
+function Room:dissolveRoom(userid)
+    if not self:isPrivateRoom() then
+        return { code = 0, msg = "非私人房间" }
+    end
+    if not self:isOwner(userid) then
+        return { code = 0, msg = "只有房主可以解散房间" }
+    end
+    self:roomEnd(config.ROOM_END_FLAG.OWNER_DISBAND)
+    return { code = 1, msg = "解散成功" }
 end
 
 -- 命令接口
@@ -632,6 +1340,21 @@ function CMD.connectGame(userid, client_fd)
         return roomInstance:connectGame(userid, client_fd)
     end
     return false
+end
+
+-- 加入私人房
+function CMD.joinPrivateRoom(userid)
+    if roomInstance then
+        return roomInstance:joinPrivateRoom(userid)
+    end
+    return false, "房间未初始化"
+end
+
+-- wss 连接关闭
+function CMD.socketClose(fd)
+    if roomInstance then
+        roomInstance:socketClose(fd)
+    end
 end
 
 -- 停止房间
@@ -722,19 +1445,7 @@ end
 -- 推送房间内玩家信息（wss 控制通道，带 seat 便于客户端按座位对应）
 -- 与 10002/10003 的 BaseRoom:sendPlayerInfo 保持一致，额外补 seat 字段
 function Room:sendPlayerInfos(userid)
-    local infos = {}
-    for _, seat in ipairs(self.seats) do
-        local pid = self.roomInfo.playerids[seat]
-        if pid and self.players[pid] then
-            local player = self.players[pid]
-            local info = UTILS.deepcopy(player.info) or {}
-            info.userid = pid
-            info.status = player.status
-            info.cp = player.cp or 0
-            info.seat = seat
-            table.insert(infos, info)
-        end
-    end
+    local infos = self:buildPlayerInfosPayload()
     self:sendToOneClient(userid, "playerInfos", { infos = infos })
     log.info("%s sendPlayerInfos userid=%d count=%d", self:getRoomLogTag(), userid, #infos)
 end
@@ -754,6 +1465,62 @@ function REQUEST:clientReady(userid, args)
         udpUrl = roomInstance.roomInfo.udpUrl or "",
         frameWsUrl = roomInstance.roomInfo.frameWsUrl or "",
     }
+end
+
+-- 私人房：玩家准备/取消准备
+function REQUEST:gameReady(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:gameReady(userid, args and args.ready)
+end
+
+-- 私人房：房主开局
+function REQUEST:ownerStartGame(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:ownerStartGame(userid)
+end
+
+-- 私人房：离开房间（房主调用等同解散）
+function REQUEST:leaveRoom(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:leaveRoom(userid)
+end
+
+-- 私人房：换队（仅自己）
+function REQUEST:changeTeam(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:changeTeam(userid, args and args.team)
+end
+
+-- 私人房：房主专用解散协议
+function REQUEST:dissolveRoom(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:dissolveRoom(userid)
+end
+
+-- 私人房：发起投票解散（基类 PrivateRoom 实现）
+function REQUEST:voteDisbandRoom(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:voteDisbandRoom(userid, args and args.reason or "")
+end
+
+-- 私人房：投票响应（基类 PrivateRoom 实现）
+function REQUEST:voteDisbandResponse(userid, args)
+    if not roomInstance then
+        return { code = 0, msg = "房间未初始化" }
+    end
+    return roomInstance:voteDisbandResponse(userid, args and args.voteId, args and args.agree)
 end
 
 -- 客户端请求分发

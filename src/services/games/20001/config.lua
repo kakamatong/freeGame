@@ -18,6 +18,10 @@ local config = {
     ROOM_GAME_TIME = 600,   -- 单局保护时限(秒)
     ROOM_WAIT_READY_TIME = 15, -- 对局开始前等待所有客户端 clientReady 的最长时间(秒)
     SETTLEMENT_SCORE_PER_SEAT = 1, -- 结算时每个座位默认获得的积分（暂定 1）
+    PRIVATE_ROOM_WAIT_TIMEOUT = 3600 * 2, -- 私人房等待/局间空闲超时(秒)
+    PRIVATE_ROOM_ROUND_TIME = 600,         -- 私人房单局保护时限(秒)
+    PRIVATE_BULLET_MIN = 1,                -- 私人房可配置子弹数量下限
+    PRIVATE_BULLET_MAX = 10,               -- 私人房可配置子弹数量上限
     MAP_COLS = 12,          -- 地图列数（与客户端 CompCubeMap 12×6 对齐）
     MAP_ROWS = 6,           -- 地图行数
     -- 权威快照下发间隔（帧）：30Hz 逻辑帧下 30 = 1 秒、60 = 2 秒；3 = 10Hz
@@ -35,6 +39,15 @@ local config = {
         TANK_HP = 1,               -- 坦克最大血量（默认 1）
         FRIENDLY_FIRE = true,      -- 友方伤害（默认开启）
     },
+
+    -- 私人房队伍模式：playerCnt 为满员人数，teamCount 为队伍数，teamSize 为每队人数上限
+    PRIVATE_TEAM_MODES = {
+        ["1v1"] = { playerCnt = 2, teamCount = 2, teamSize = 1 },
+        ["2v2"] = { playerCnt = 4, teamCount = 2, teamSize = 2 },
+        ["3v3"] = { playerCnt = 6, teamCount = 2, teamSize = 3 },
+        ["2v2v2"] = { playerCnt = 6, teamCount = 3, teamSize = 2 },
+    },
+    PRIVATE_PLAY_NUMS = { [3] = true, [5] = true },
 }
 
 -- 房间状态
@@ -63,6 +76,8 @@ config.LOG_TYPE = {
     GAME_START = 2,
     GAME_END = 3,
     GAME_RESULT = 4,
+    VOTE_DISBAND_START = 5,
+    VOTE_DISBAND_END = 6,
 }
 
 -- 房间结束标记
@@ -72,6 +87,8 @@ config.ROOM_END_FLAG = {
     OUT_TIME_WAITING = 2,
     OUT_TIME_PLAYING = 3,
     READY_TIMEOUT = 4, -- 等待阶段有客户端未连入/未 clientReady 超时解散
+    OWNER_DISBAND = 5, -- 房主主动解散
+    VOTE_DISBAND = 6, -- 投票解散通过
 }
 
 return config

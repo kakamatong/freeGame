@@ -25,3 +25,78 @@ clientReady 2 {
         frameWsUrl 2 : string
     }
 }
+
+# 对局准备：仅私人房使用，ready 1=准备 0=取消准备
+gameReady 3 {
+    request {
+        ready 0 : integer
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 房主开局：仅私人房使用，需要全员已准备
+ownerStartGame 4 {
+    request {
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 离开房间：私人房非房主离开；房主调用等同解散
+leaveRoom 5 {
+    request {
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 更换队伍：仅玩家自换；team 为目标队伍编号（0 起）
+changeTeam 6 {
+    request {
+        team 0 : integer
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 房主解散房间：专用解散协议，任何阶段都由房主主动调用
+dissolveRoom 7 {
+    request {
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 发起投票解散：游戏中发起，由基类 PrivateRoom 处理
+voteDisbandRoom 8 {
+    request {
+        reason 0 : string
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}
+
+# 投票解散响应：1 同意，0 拒绝
+voteDisbandResponse 9 {
+    request {
+        voteId 0 : integer
+        agree 1 : integer
+    }
+    response {
+        code 0 : integer
+        msg 1 : string
+    }
+}

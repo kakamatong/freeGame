@@ -31,6 +31,7 @@ roomEnd 2 {
     cp 8 : integer
     ext 9 : string
     seat 10 : integer
+    team 11 : integer
 }
 
 # 玩家信息列表（进游戏区 clientReady 后通过 wss 推送）
@@ -81,5 +82,138 @@ gameStart 6 {
     request {
         startFrame 0 : integer
         startTime 1 : integer
+        roundNum 2 : integer
+    }
+}
+
+# 房间信息：私人房加入/换队/重连时下发完整房间状态
+roomInfo 7 {
+    request {
+        gameid 0 : integer
+        roomid 1 : integer
+        playerids 2 : *integer
+        gameData 3 : string
+        shortRoomid 4 : integer
+        owner 5 : integer
+        playerNum 6 : integer
+        nowPlayerNum 7 : integer
+        roomStatus 8 : integer
+        playNum 9 : integer
+        playedCnt 10 : integer
+        rule 11 : string
+    }
+}
+
+# 玩家进入私人房
+playerEnter 8 {
+    request {
+        userid 0 : integer
+        seat 1 : integer
+    }
+}
+
+# 玩家离开私人房
+playerLeave 9 {
+    request {
+        userid 0 : integer
+        seat 1 : integer
+    }
+}
+
+# 玩家状态更新（准备/取消准备/掉线等）
+playerStatusUpdate 10 {
+    request {
+        userid 0 : integer
+        status 1 : integer
+    }
+}
+
+# 私人房局数信息：nowCnt 当前第几局/已打局数，maxCnt 总局数
+privateInfo 11 {
+    request {
+        nowCnt 0 : integer
+        maxCnt 1 : integer
+        ext 2 : string
+    }
+}
+
+# 队伍信息：每座位所属队伍（0 起）
+.SeatTeamInfo {
+    seat 0 : integer
+    userid 1 : integer
+    team 2 : integer
+}
+
+# 队伍调整通知：加入/离开/换队后全量下发，客户端据此刷新队伍界面
+teamInfo 12 {
+    request {
+        teamCount 0 : integer
+        seats 1 : *SeatTeamInfo
+    }
+}
+
+# 私人房总结算：总小局输赢次数、总击毁数、总误伤
+.TotalResultInfo {
+    seat 0 : integer
+    userid 1 : integer
+    win 2 : integer
+    lose 3 : integer
+    draw 4 : integer
+    enemyKills 5 : integer
+    friendlyHits 6 : integer
+    score 7 : integer
+}
+
+totalResult 13 {
+    request {
+        startTime 0 : integer
+        endTime 1 : integer
+        shortRoomid 2 : integer
+        roomid 3 : integer
+        owner 4 : integer
+        rule 5 : string
+        playCnt 6 : integer
+        maxCnt 7 : integer
+        totalResultInfo 8 : *TotalResultInfo
+    }
+}
+
+.VoteInfo {
+    userid 0 : integer
+    vote 1 : integer
+}
+
+# 投票解散开始
+voteDisbandStart 14 {
+    request {
+        voteId 0 : integer
+        initiator 1 : integer
+        reason 2 : string
+        timeLeft 3 : integer
+        playerCount 4 : integer
+        needAgreeCount 5 : integer
+    }
+}
+
+# 投票状态更新
+voteDisbandUpdate 15 {
+    request {
+        voteId 0 : integer
+        votes 1 : *VoteInfo
+        agreeCount 2 : integer
+        refuseCount 3 : integer
+        timeLeft 4 : integer
+    }
+}
+
+# 投票解散结果
+voteDisbandResult 16 {
+    request {
+        voteId 0 : integer
+        result 1 : integer
+        reason 2 : string
+        agreeCount 3 : integer
+        refuseCount 4 : integer
+        votes 5 : *VoteInfo
     }
 }
