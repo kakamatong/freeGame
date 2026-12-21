@@ -520,6 +520,18 @@ function Room:onClientReady(userid)
                 self:startGame()
             end
         end
+    elseif self.roomInfo.roomStatus == config.ROOM_STATUS.START then
+        -- 匹配房断线重连：补发 gameStart，客户端收到后才重新连接帧同步
+        local player = self.players[userid]
+        if player then
+            player.status = config.PLAYER_STATUS.PLAYING
+        end
+        self:sendPlayerInfos(userid)
+        self:sendToOneClient(userid, "gameStart", {
+            startFrame = self.frame,
+            startTime = self.roomInfo.gameStartTime or 0,
+        })
+        return
     end
     self:sendPlayerInfos(userid)
 end
