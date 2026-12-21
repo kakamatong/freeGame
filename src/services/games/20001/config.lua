@@ -19,6 +19,8 @@ local config = {
     ROOM_WAIT_READY_TIME = 15, -- 对局开始前等待所有客户端 clientReady 的最长时间(秒)
     SETTLEMENT_SCORE_PER_SEAT = 1, -- 结算时每个座位默认获得的积分（暂定 1）
     PRIVATE_ROOM_WAIT_TIMEOUT = 3600 * 2, -- 私人房等待/局间空闲超时(秒)
+    -- 匹配模式周排行榜 id（新排行榜 id，写 Redis key game<id>WeekStarRank:<weekIndex>）
+    WEEK_RANK_ID = 20001,
     PRIVATE_ROOM_ROUND_TIME = 600,         -- 私人房单局保护时限(秒)
     PRIVATE_BULLET_MIN = 1,                -- 私人房可配置子弹数量下限
     PRIVATE_BULLET_MAX = 10,               -- 私人房可配置子弹数量上限

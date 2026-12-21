@@ -22,6 +22,7 @@ local Logic = require "games.20001.logic"
 local proto = require "games.20001.proto"
 local Map = require "games.20001.map"
 local Scoring = require "games.20001.scoring"
+local weekRank = require "weekRank"
 
 -- 帧同步网关列表：微信走 UDP，浏览器走 WebSocket，房间帧需要同时广播到两侧
 local FRAME_GATES = { ".udpGate", ".wsFrameGate" }
@@ -669,7 +670,39 @@ function Room:_applyMatchScoring(result)
         end
     end
     self._matchScoringDone = true
+    self:_writeMatchWeekRank()
     return result
+end
+
+--[[
+    匹配模式周排行榜：本周打过匹配对局的玩家按当前总分入榜（只写匹配房）
+    榜单 key 与 read 接口（activity/starRank.lua gameid=WEEK_RANK_ID）一致
+]]
+function Room:_writeMatchWeekRank()
+    if not self:isMatchRoom() or self._matchWeekRankWritten then
+        return
+    end
+    self._matchWeekRankWritten = true
+    local rankKey = weekRank.key(config.WEEK_RANK_ID or 20001, os.time())
+    for _, seat in ipairs(self.seats) do
+        local uid = self.roomInfo.playerids[seat]
+        if uid and uid > 0 and not self:isRobotByUserid(uid) then
+            local player = self.players[uid]
+            local score = player and tonumber(player.cp) or 0
+            local ok, err = pcall(function()
+                skynet.call(self.svrDB, "lua", "dbRedis", "zadd", rankKey, score, uid)
+                local ttl = skynet.call(self.svrDB, "lua", "dbRedis", "ttl", rankKey)
+                if ttl and ttl < 0 then
+                    skynet.call(self.svrDB, "lua", "dbRedis", "expire", rankKey, weekRank.KEEP_SECONDS)
+                end
+            end)
+            if not ok then
+                log.warn("%s 匹配周榜写入失败 userid=%d err=%s", self:getRoomLogTag(), uid, tostring(err))
+            else
+                log.info("%s 匹配周榜写入 rankKey=%s userid=%d score=%d", self:getRoomLogTag(), rankKey, uid, score)
+            end
+        end
+    end
 end
 
 --[[
@@ -1040,6 +1073,10 @@ function Room:roomEnd(code)
     -- 终局补全存活座位名次（并列第 1），供结算读取
     if self.logic then
         self.logic:finalizeRanks()
+    end
+    -- 匹配房超时/平局没有 battleResult，也要把本周参与玩家按当前总分写入周榜
+    if code == config.ROOM_END_FLAG.OUT_TIME_PLAYING then
+        self:_writeMatchWeekRank()
     end
     self.waitToken = (self.waitToken or 0) + 1
     self.running = false
