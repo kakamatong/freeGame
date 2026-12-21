@@ -306,16 +306,21 @@ end
 function Room:getReadyStatusPayload()
     if self:isPrivateRoom() then
         local readySeats = {}
+        local totalCount = 0
         for _, seat in ipairs(self.seats) do
             local userid = self.roomInfo.playerids[seat]
             local player = userid and self.players[userid]
-            if player and player.status == config.PLAYER_STATUS.READY then
-                readySeats[#readySeats + 1] = seat
+            -- 房主用「开始游戏」按钮，不需要单独准备；准备统计只算普通玩家
+            if userid and userid ~= self.roomInfo.owner then
+                totalCount = totalCount + 1
+                if player and player.status == config.PLAYER_STATUS.READY then
+                    readySeats[#readySeats + 1] = seat
+                end
             end
         end
         return {
             readyCount = #readySeats,
-            totalCount = #self.seats,
+            totalCount = totalCount,
             readySeats = readySeats,
             remainTime = 0,
         }
@@ -1274,7 +1279,8 @@ function Room:ownerStartGame(userid)
     for _, seat in ipairs(self.seats) do
         local uid = self.roomInfo.playerids[seat]
         local p = uid and self.players[uid]
-        if not p or p.status ~= config.PLAYER_STATUS.READY then
+        -- 房主显示的是开始按钮，不要求房主 gameReady
+        if uid ~= self.roomInfo.owner and (not p or p.status ~= config.PLAYER_STATUS.READY) then
             return { code = 0, msg = "有玩家尚未准备" }
         end
     end
