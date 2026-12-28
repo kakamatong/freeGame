@@ -870,8 +870,8 @@ function Room:sendTotalResult()
         teamResults = teamResults,
         players = players,
     }
-    self:sendToAllClient("bigResult", data)
-    log.info("%s bigResult winTeam=%s playCnt=%d maxCnt=%d players=%d teams=%d", self:getRoomLogTag(),
+    self:sendToAllClient("totalResult", data)
+    log.info("%s totalResult winTeam=%s playCnt=%d maxCnt=%d players=%d teams=%d", self:getRoomLogTag(),
         tostring(winTeam), data.playCnt, data.maxCnt, #players, #teamResults)
 end
 
