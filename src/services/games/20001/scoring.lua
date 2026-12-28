@@ -97,4 +97,47 @@ function Scoring:calculateMatchScore(playerScores, result)
     return results
 end
 
+--[[
+    计算好友房每座位分数变化
+    规则：
+      - 胜方：赢分 = 本局总人数，击毁奖励分 = 本局击毁敌方坦克数量
+      - 负方：只有击毁奖励分
+      - 平局：无赢分，只有击毁奖励分
+    @param playerScores table { [seat] = currentScore }
+    @param result table battleResult（含 winTeam / teams / seats.enemyKills）
+    @return table { [seat] = { oldScore, newScore, delta, baseDelta, killBonus } }
+]]
+function Scoring:calculateFriendScore(playerScores, result)
+    local results = {}
+    local winTeam = result and result.winTeam
+    local draw = (winTeam == nil or winTeam == -1)
+    local totalPlayers = 0
+    for _, group in ipairs(result and result.teams or {}) do
+        totalPlayers = totalPlayers + #(group.seats or {})
+    end
+
+    for _, group in ipairs(result and result.teams or {}) do
+        for _, seatData in ipairs(group.seats or {}) do
+            local seat = seatData.seat
+            local oldScore = math.max(self.min_score, math.floor(tonumber(playerScores[seat]) or self.initial_score))
+            local winBonus = 0
+            if not draw and group.team == winTeam then
+                winBonus = totalPlayers
+            end
+            local killBonus = math.floor(tonumber(seatData.enemyKills) or 0) * self.kill_bonus
+            local delta = winBonus + killBonus
+            local newScore = oldScore + delta
+            results[seat] = {
+                oldScore = oldScore,
+                newScore = newScore,
+                delta = delta,
+                baseDelta = winBonus,
+                killBonus = killBonus,
+                rank = seatData.rank or 0,
+            }
+        end
+    end
+    return results
+end
+
 return Scoring

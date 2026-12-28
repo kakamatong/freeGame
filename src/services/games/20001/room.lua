@@ -631,8 +631,9 @@ function Room:sendBattleResult(winTeam)
 end
 
 --[[
-    结算计分：读取当前 COMBAT_POWER，按胜负/名次/击杀算分并写回
-    匹配房与私人房都执行；周榜只写匹配房（见 _writeMatchWeekRank）
+    结算计分：读取当前 COMBAT_POWER 并写回
+    匹配房用匹配场规则；好友房用独立规则（胜方=总人数+击毁数，负方=击毁数）
+    周榜只写匹配房（见 _writeMatchWeekRank）
 ]]
 function Room:_applyMatchScoring(result)
     if not (self:isMatchRoom() or self:isPrivateRoom()) or not result or self._matchScoringDone then
@@ -646,7 +647,14 @@ function Room:_applyMatchScoring(result)
         if cp < 0 then cp = 0 end
         playerScores[seat] = cp
     end
-    local scoreResults = self.scoringMatch:calculateMatchScore(playerScores, result)
+    local scoreResults
+    local scoringName = "匹配"
+    if self:isPrivateRoom() then
+        scoreResults = self.scoringMatch:calculateFriendScore(playerScores, result)
+        scoringName = "好友房"
+    else
+        scoreResults = self.scoringMatch:calculateMatchScore(playerScores, result)
+    end
     for _, group in ipairs(result.teams or {}) do
         for _, s in ipairs(group.seats or {}) do
             local r = scoreResults[s.seat]
@@ -663,11 +671,11 @@ function Room:_applyMatchScoring(result)
                     local ok, err = pcall(skynet.call, self.svrDB, "lua", "db", "addUserRiches", uid,
                         CONFIG.RICH_TYPE.COMBAT_POWER, r.delta)
                     if not ok then
-                        log.error("%s 匹配计分写库失败 userid=%d err=%s", self:getRoomLogTag(), uid, tostring(err))
+                        log.error("%s %s计分写库失败 userid=%d err=%s", self:getRoomLogTag(), scoringName, uid, tostring(err))
                     end
                 end
-                log.info("%s 匹配计分 seat=%d old=%d delta=%d new=%d base=%d kill=%d rank=%s",
-                    self:getRoomLogTag(), s.seat, r.oldScore, r.delta, r.newScore, r.baseDelta, r.killBonus, tostring(r.rank))
+                log.info("%s %s计分 seat=%d old=%d delta=%d new=%d base=%d kill=%d rank=%s",
+                    self:getRoomLogTag(), scoringName, s.seat, r.oldScore, r.delta, r.newScore, r.baseDelta, r.killBonus, tostring(r.rank))
             end
         end
     end
