@@ -462,6 +462,8 @@ function Room:startPrivateRound()
         end
     end
 
+    -- 每局单独结算，重置上一局的计分标志
+    self._matchScoringDone = false
     local seed = (self.mapSeed or os.time()) + (self.roomInfo.playedCnt - 1) * 7919
     self:_prepareRoundState(seed)
     self.frame = 0
@@ -629,11 +631,11 @@ function Room:sendBattleResult(winTeam)
 end
 
 --[[
-    匹配模式结算计分：读取当前 COMBAT_POWER，按胜负/名次/击杀算分并写回
-    私人房不走这套，直接忽略
+    结算计分：读取当前 COMBAT_POWER，按胜负/名次/击杀算分并写回
+    匹配房与私人房都执行；周榜只写匹配房（见 _writeMatchWeekRank）
 ]]
 function Room:_applyMatchScoring(result)
-    if not self:isMatchRoom() or not result or self._matchScoringDone then
+    if not (self:isMatchRoom() or self:isPrivateRoom()) or not result or self._matchScoringDone then
         return result
     end
     local playerScores = {}
