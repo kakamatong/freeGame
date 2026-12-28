@@ -219,3 +219,34 @@ voteDisbandResult 16 {
         votes 5 : *VoteInfo
     }
 }
+
+# 大结算：好友房整轮结算面板（统一玩家列表 + 每队总胜场 + 最终获胜队伍）
+.PlayerBigResult {
+    seat 0 : integer
+    userid 1 : integer
+    team 2 : integer
+    nickname 3 : string
+    headurl 4 : string
+    win 5 : integer
+    lose 6 : integer
+    draw 7 : integer
+    enemyKills 8 : integer
+    friendlyHits 9 : integer
+    score 10 : integer
+    rank 11 : integer
+}
+
+.TeamBigResult {
+    team 0 : integer
+    winCnt 1 : integer
+}
+
+bigResult 17 {
+    request {
+        winTeam 0 : integer
+        playCnt 1 : integer
+        maxCnt 2 : integer
+        teamResults 3 : *TeamBigResult
+        players 4 : *PlayerBigResult
+    }
+}

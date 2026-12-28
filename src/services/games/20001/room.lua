@@ -125,6 +125,7 @@ function Room:_initPrivateRoom(data)
     self.teamFlags = {}
     self.roomInfo.teamFlags = self.teamFlags
     self.totalStats = {}
+    self.totalTeamWins = {}
     self.readySeats = {}
     self.readyCount = 0
     self.idleSince = os.time()
@@ -723,6 +724,10 @@ function Room:_accumulateTotalStats(result)
         return
     end
     local winTeam = result.winTeam
+    if winTeam and winTeam ~= -1 then
+        self.totalTeamWins = self.totalTeamWins or {}
+        self.totalTeamWins[winTeam] = (self.totalTeamWins[winTeam] or 0) + 1
+    end
     for _, group in ipairs(result.teams or {}) do
         for _, s in ipairs(group.seats or {}) do
             local total = self:_ensureTotalStats(s.seat)
@@ -786,40 +791,88 @@ function Room:finishRound(winTeam, code)
 end
 
 --[[
-    私人房总结算：下发总小局输赢次数、总击毁数、总误伤
+    私人房大结算：下发统一玩家列表（队伍/头像昵称/总积分/总击毁/总误伤/排名）
+    以及每队总胜场与最终获胜队伍
 ]]
 function Room:sendTotalResult()
-    local totalResultInfo = {}
+    local players = {}
+    local teamScores = {}
+    local teamSet = {}
     for _, seat in ipairs(self.seats) do
         local userid = self.roomInfo.playerids[seat]
         if userid then
             local total = self:_ensureTotalStats(seat)
-            totalResultInfo[#totalResultInfo + 1] = {
+            local player = self.players[userid]
+            local info = (player and player.info) or {}
+            local team = self:teamOfSeat(seat)
+            teamSet[team] = true
+            local score = total.score or 0
+            teamScores[team] = (teamScores[team] or 0) + score
+            players[#players + 1] = {
                 seat = seat,
                 userid = userid,
+                team = team,
+                nickname = info.nickname or "",
+                headurl = info.headurl or "",
                 win = total.win or 0,
                 lose = total.lose or 0,
                 draw = total.draw or 0,
                 enemyKills = total.enemyKills or 0,
                 friendlyHits = total.friendlyHits or 0,
-                score = total.score or 0,
+                score = score,
+                rank = 0,
             }
         end
     end
+    table.sort(players, function(a, b)
+        if a.score ~= b.score then
+            return a.score > b.score
+        end
+        if a.enemyKills ~= b.enemyKills then
+            return a.enemyKills > b.enemyKills
+        end
+        return a.seat < b.seat
+    end)
+    for index, player in ipairs(players) do
+        player.rank = index
+    end
+
+    local teamResults = {}
+    for team in pairs(teamSet) do
+        teamResults[#teamResults + 1] = {
+            team = team,
+            winCnt = self.totalTeamWins and self.totalTeamWins[team] or 0,
+        }
+    end
+    table.sort(teamResults, function(a, b)
+        return a.team < b.team
+    end)
+
+    -- 最终获胜队伍：总胜场最多；胜场相同按队伍总积分；仍相同取队号小的
+    local winTeam = -1
+    local bestWins = 0
+    local bestScore = -1
+    for _, teamResult in ipairs(teamResults) do
+        local teamScore = teamScores[teamResult.team] or 0
+        if teamResult.winCnt > bestWins or
+            (teamResult.winCnt == bestWins and teamResult.winCnt > 0 and
+                (teamScore > bestScore or (teamScore == bestScore and (winTeam < 0 or teamResult.team < winTeam)))) then
+            winTeam = teamResult.team
+            bestWins = teamResult.winCnt
+            bestScore = teamScore
+        end
+    end
+
     local data = {
-        startTime = self.roomInfo.createRoomTime or 0,
-        endTime = os.time(),
-        shortRoomid = self.roomInfo.shortRoomid or 0,
-        roomid = self.roomInfo.roomid,
-        owner = self.roomInfo.owner or 0,
-        rule = (self.roomInfo.gameData and self.roomInfo.gameData.rule) or "{}",
+        winTeam = winTeam,
         playCnt = self.roomInfo.playedCnt or 0,
         maxCnt = self.roomInfo.mode and self.roomInfo.mode.maxCnt or 0,
-        totalResultInfo = totalResultInfo,
+        teamResults = teamResults,
+        players = players,
     }
-    self:sendToAllClient("totalResult", data)
-    log.info("%s totalResult playCnt=%d maxCnt=%d", self:getRoomLogTag(),
-        data.playCnt, data.maxCnt)
+    self:sendToAllClient("bigResult", data)
+    log.info("%s bigResult winTeam=%s playCnt=%d maxCnt=%d players=%d teams=%d", self:getRoomLogTag(),
+        tostring(winTeam), data.playCnt, data.maxCnt, #players, #teamResults)
 end
 
 --[[
