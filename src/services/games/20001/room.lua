@@ -472,6 +472,7 @@ function Room:startPrivateRound()
     self.lastInputs = {}
     log.info("%s 私人房第%d/%d局开始", self:getRoomLogTag(),
         self.roomInfo.playedCnt, self.roomInfo.mode and self.roomInfo.mode.maxCnt or 0)
+    self:sendToAllClient("roomInfo", self:buildRoomInfoPayload())
     self:sendToAllClient("gameStart", {
         startFrame = 0,
         startTime = self.roomInfo.gameStartTime,
@@ -780,6 +781,7 @@ function Room:finishRound(winTeam, code)
                 self:broadcastPlayerStatus(userid, player.status)
             end
         end
+        self:sendToAllClient("roomInfo", self:buildRoomInfoPayload())
         self:sendAllPrivateInfo()
         self:broadcastReadyStatus()
         log.info("%s 第%d/%d局结束，进入局间等待", self:getRoomLogTag(),
