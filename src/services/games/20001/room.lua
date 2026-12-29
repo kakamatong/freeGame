@@ -472,13 +472,12 @@ function Room:startPrivateRound()
     self.lastInputs = {}
     log.info("%s 私人房第%d/%d局开始", self:getRoomLogTag(),
         self.roomInfo.playedCnt, self.roomInfo.mode and self.roomInfo.mode.maxCnt or 0)
-    self:sendToAllClient("roomInfo", self:buildRoomInfoPayload())
+    self:broadcastPrivateState()
     self:sendToAllClient("gameStart", {
         startFrame = 0,
         startTime = self.roomInfo.gameStartTime,
         roundNum = self.roomInfo.playedCnt,
     })
-    self:sendAllPrivateInfo()
     self:startLoop()
     return true
 end
@@ -499,20 +498,20 @@ function Room:onClientReady(userid)
         elseif status == config.ROOM_STATUS.START then
             player.status = config.PLAYER_STATUS.PLAYING
         end
-        -- 进房时先广播的是 LOADING；clientReady 后要把 ONLINE/PLAYING 状态同步给其他玩家
+        -- 重连/就绪：全量广播房间数据，确保所有客户端状态一致
         self:broadcastPlayerStatus(userid, player.status)
-        self:broadcastReadyStatus()
-        self:sendRoomInfo(userid)
-        self:sendPlayerInfos(userid)
-        self:sendPrivateInfo(userid)
-        self:sendToOneClient(userid, "teamInfo", self:getTeamInfoPayload())
-        self:sendToOneClient(userid, "readyStatus", self:getReadyStatusPayload())
+        self:broadcastPrivateState()
         if status == config.ROOM_STATUS.START then
             self:sendToOneClient(userid, "gameStart", {
                 startFrame = self.frame,
                 startTime = self.roomInfo.gameStartTime or 0,
                 roundNum = self.roomInfo.playedCnt or 0,
             })
+        end
+        -- 重连时若投票解散仍在进行，补发投票界面数据
+        if self.voteDisbandInfo and self.voteDisbandInfo.inProgress then
+            self:sendVoteDisbandStart(userid)
+            self:broadcastVoteDisbandUpdate()
         end
         return
     end
@@ -781,9 +780,7 @@ function Room:finishRound(winTeam, code)
                 self:broadcastPlayerStatus(userid, player.status)
             end
         end
-        self:sendToAllClient("roomInfo", self:buildRoomInfoPayload())
-        self:sendAllPrivateInfo()
-        self:broadcastReadyStatus()
+        self:broadcastPrivateState()
         log.info("%s 第%d/%d局结束，进入局间等待", self:getRoomLogTag(),
             self.roomInfo.playedCnt, maxCnt)
     else
@@ -1219,7 +1216,7 @@ function Room:socketClose(fd)
         player.status = config.PLAYER_STATUS.OFFLINE
     end
     self:broadcastPlayerStatus(userid, player.status)
-    self:broadcastReadyStatus()
+    self:broadcastPrivateState()
 end
 
 -- 取座位当前队伍
@@ -1424,7 +1421,7 @@ function Room:gameReady(userid, ready)
     end
     self.idleSince = os.time()
     self:broadcastPlayerStatus(userid, player.status)
-    self:broadcastReadyStatus()
+    self:broadcastPrivateState()
     return { code = 1, msg = ready == 1 and "准备成功" or "取消准备成功" }
 end
 
@@ -1492,9 +1489,7 @@ function Room:changeTeam(userid, team)
         self:broadcastPlayerStatus(userid, player.status)
     end
     self.idleSince = os.time()
-    self:broadcastTeamInfo()
-    self:sendToAllClient("playerInfos", { infos = self:buildPlayerInfosPayload() })
-    self:broadcastReadyStatus()
+    self:broadcastPrivateState()
     return { code = 1, msg = "换队成功" }
 end
 
